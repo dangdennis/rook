@@ -18,7 +18,7 @@ import Settings
 ##
 ## ```roc
 ## app [Context, program] {
-##     pf: platform "https://github.com/dangdennis/rook/releases/download/rook-web-0.1-6ad3ee8/DDnuqGxAir2BspuwyXXR3UfomjSmdyjqkXda83RdQTjD.tar.zst",
+##     pf: platform "https://github.com/dangdennis/rook/releases/download/rook-web-0.1-f469251/7rhu4DkuMb9V6ToFvQfHM9cpXhQQuXz9EKGkdC8qZGKo.tar.zst",
 ##     rook: "../../libraries/rook/main.roc",
 ##     serve: "../../libraries/rook-server/main.roc",
 ## }

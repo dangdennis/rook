@@ -1,0 +1,86 @@
+{
+  "environment": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "machine": "x86_64",
+  "compiler": "Roc compiler version 0.1.0",
+  "profile": "speed",
+  "workload": "One loopback HTTP/1.1 connection, sequential, identity encoding. Warmup excluded; DB fixtures start empty.",
+  "binary_bytes": {
+    "manual": 6416856,
+    "counter": 6553008
+  },
+  "docs_get": {
+    "n": 500,
+    "elapsed_s": 0.1736,
+    "requests_per_s": 2879.8,
+    "p50_ms": 0.194,
+    "p95_ms": 0.586,
+    "p99_ms": 6.344
+  },
+  "page_bytes": {
+    "index.html": {
+      "raw": 4582,
+      "gzip_9": 1754
+    },
+    "manual.js": {
+      "raw": 6914,
+      "gzip_9": 2301
+    },
+    "manual.css": {
+      "raw": 13666,
+      "gzip_9": 4041
+    }
+  },
+  "sqlite": {
+    "write_and_checkpoint": {
+      "n": 500,
+      "elapsed_s": 0.2545,
+      "requests_per_s": 1965.0,
+      "p50_ms": 0.381,
+      "p95_ms": 1.258,
+      "p99_ms": 2.415
+    },
+    "replay": {
+      "n": 500,
+      "elapsed_s": 0.3502,
+      "requests_per_s": 1427.7,
+      "p50_ms": 0.328,
+      "p95_ms": 2.078,
+      "p99_ms": 8.739
+    },
+    "read": {
+      "n": 500,
+      "elapsed_s": 0.2796,
+      "requests_per_s": 1788.2,
+      "p50_ms": 0.217,
+      "p95_ms": 1.152,
+      "p99_ms": 8.426
+    }
+  },
+  "postgres_server": "16.16",
+  "postgres": {
+    "write_and_checkpoint": {
+      "n": 500,
+      "elapsed_s": 9.3671,
+      "requests_per_s": 53.4,
+      "p50_ms": 16.483,
+      "p95_ms": 33.95,
+      "p99_ms": 73.373
+    },
+    "replay": {
+      "n": 500,
+      "elapsed_s": 10.1096,
+      "requests_per_s": 49.5,
+      "p50_ms": 16.755,
+      "p95_ms": 42.81,
+      "p99_ms": 109.485
+    },
+    "read": {
+      "n": 500,
+      "elapsed_s": 13.0048,
+      "requests_per_s": 38.4,
+      "p50_ms": 17.659,
+      "p95_ms": 58.626,
+      "p99_ms": 154.518
+    }
+  }
+}

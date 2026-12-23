@@ -1,0 +1,343 @@
+Skip channel allocation and pump scheduling for HTTP/1 requests already at EOF.
+
+--- a/src/http_server.rs
++++ b/src/http_server.rs
+@@ -2232,7 +2232,7 @@
+
+ async fn handle_req(
+     parts: hyper::http::request::Parts,
+-    body: RequestBodyStream,
++    body: Option<RequestBodyStream>,
+     context: ServerContext,
+     http1_activity: Option<Http1Activity>,
+     response_semantics: RequestSemantics,
+@@ -2333,25 +2333,35 @@
+             let accepted_encodings = AcceptedEncodings::from_headers(&parts.headers);
+             let file_method = parts.method.clone();
+             let file_headers = parts.headers.clone();
+-            let registration = register_body(
+-                context.config.body_max_bytes,
+-                context.config.body_buffered_chunks,
+-                declared_length,
+-                roc_host(),
+-                context.config.body_sinks.clone(),
+-                context.shutdown.clone(),
+-            );
+-            let body_handle = registration.handle;
+-            let body_pump = registration.pump;
+-            let chunk_bytes = context.config.body_chunk_bytes;
+             let body_idle_timeout = context.config.body_idle_timeout;
+-            let body_deadline = context.config.body_deadline;
+-            tokio::spawn(async move {
+-                body_pump
+-                    .run_within(body, chunk_bytes, body_idle_timeout, body_deadline)
+-                    .await
+-            });
++            let body_handle = if let Some(body) = body {
++                let registration = register_body(
++                    context.config.body_max_bytes,
++                    context.config.body_buffered_chunks,
++                    declared_length,
++                    roc_host(),
++                    context.config.body_sinks.clone(),
++                    context.shutdown.clone(),
++                );
++                let body_pump = registration.pump;
++                let chunk_bytes = context.config.body_chunk_bytes;
++                let body_deadline = context.config.body_deadline;
++                tokio::spawn(async move {
++                    body_pump
++                        .run_within(body, chunk_bytes, body_idle_timeout, body_deadline)
++                        .await
++                });
+
++                registration.handle
++            } else {
++                crate::request_body::empty(
++                    context.config.body_max_bytes,
++                    declared_length,
++                    roc_host(),
++                    context.config.body_sinks.clone(),
++                    context.shutdown.clone(),
++                )
++            };
+             let (completion, receiver) = oneshot::channel();
+             let body_limit = context.config.body_max_bytes;
+             let roc_context = Arc::clone(&context.roc_context);
+@@ -2648,13 +2658,10 @@
+                 .start_request(request.method(), request.uri().path());
+             let response_semantics = RequestSemantics::from_request(&request);
+             let (parts, body) = request.into_parts();
+-            let stream = body
+-                .into_data_stream()
+-                .map(|frame| frame.map_err(request_body_error));
+             handle_panics(
+                 handle_req(
+                     parts,
+-                    Box::pin(stream),
++                    http1_request_body(body),
+                     service_context.clone(),
+                     Some(service_activity.clone()),
+                     response_semantics.clone(),
+@@ -2699,6 +2706,18 @@
+     }
+ }
+
++fn http1_request_body(body: hyper::body::Incoming) -> Option<RequestBodyStream> {
++    // Only the HTTP parser can establish EOF. A method or an absent
++    // Content-Length alone cannot exclude a chunked upload.
++    if hyper::body::Body::is_end_stream(&body) {
++        return None;
++    }
++    let frames = body
++        .into_data_stream()
++        .map(|frame| frame.map_err(request_body_error));
++    Some(Box::pin(frames))
++}
++
+ fn h2_request_body(mut body: h2::RecvStream) -> RequestBodyStream {
+     Box::pin(futures::stream::poll_fn(move |context| {
+         match body.poll_data(context) {
+@@ -2859,7 +2878,7 @@
+         let response = handle_panics(
+             handle_req(
+                 parts,
+-                h2_request_body(body),
++                Some(h2_request_body(body)),
+                 context.clone(),
+                 None,
+                 response_semantics.clone(),
+@@ -3641,6 +3660,47 @@
+     }
+
+     #[tokio::test]
++    async fn only_parser_confirmed_empty_http1_bodies_skip_the_pump() {
++        for (framing, expected) in [
++            ("\r\n", None),
++            ("Content-Length: 0\r\n\r\n", None),
++            ("Content-Length: 1\r\n\r\nx", Some(b"x".as_slice())),
++            (
++                "Transfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n",
++                Some(b"x".as_slice()),
++            ),
++        ] {
++            let (mut client, server) = tokio::io::duplex(1024);
++            let (tx, mut rx) = tokio::sync::mpsc::channel(1);
++            let service =
++                hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
++                    let tx = tx.clone();
++                    async move {
++                        let data = if let Some(mut stream) = http1_request_body(req.into_body()) {
++                            let mut bytes = Vec::new();
++                            while let Some(frame) = stream.next().await {
++                                bytes.extend_from_slice(&frame.unwrap());
++                            }
++                            Some(bytes)
++                        } else {
++                            None
++                        };
++                        tx.send(data).await.unwrap();
++                        Ok::<_, Infallible>(hyper::Response::new(Full::new(Bytes::new())))
++                    }
++                });
++            let request =
++                format!("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{framing}");
++            client.write_all(request.as_bytes()).await.unwrap();
++            hyper::server::conn::http1::Builder::new()
++                .serve_connection(TokioIo::new(server), service)
++                .await
++                .unwrap();
++            assert_eq!(rx.try_recv().unwrap().as_deref(), expected);
++        }
++    }
++
++    #[tokio::test]
+     async fn incomplete_http1_request_has_a_beginner_facing_diagnostic() {
+         let (mut client_io, server_io) = tokio::io::duplex(1024);
+         let service = hyper::service::service_fn(|_request| async {
+
+--- a/src/request_body.rs
++++ b/src/request_body.rs
+@@ -103,10 +103,14 @@
+     Cancel,
+ }
+
+-struct BodyState {
+-    receiver: Mutex<mpsc::Receiver<PumpMessage>>,
++struct PumpSignals {
+     wake_sender: mpsc::Sender<PumpMessage>,
+     control_sender: watch::Sender<PumpControl>,
++}
++
++struct BodyState {
++    receiver: Mutex<Option<mpsc::Receiver<PumpMessage>>>,
++    signals: Option<PumpSignals>,
+     terminal: Mutex<Option<Terminal>>,
+     hard_limit: u64,
+     declared_length: Option<u64>,
+@@ -152,7 +156,8 @@
+             Terminal::Error(BodyError::TooLarge { .. }) => PumpControl::Drain,
+             _ => PumpControl::Cancel,
+         };
+-        self.control_sender.send_if_modified(|current| {
++        let Some(signals) = &self.signals else { return };
++        signals.control_sender.send_if_modified(|current| {
+             let next = match (*current, control) {
+                 (PumpControl::Cancel, _) | (_, PumpControl::Cancel) => PumpControl::Cancel,
+                 (PumpControl::Drain, _) | (_, PumpControl::Drain) => PumpControl::Drain,
+@@ -165,7 +170,7 @@
+         // If a reader is blocked on an empty channel this wakes it. A full
+         // channel means the reader can already make progress and will observe
+         // the terminal state immediately after receiving that message.
+-        let _ = self.wake_sender.try_send(PumpMessage::Wake);
++        let _ = signals.wake_sender.try_send(PumpMessage::Wake);
+     }
+
+     fn effective_limit(&self, requested_limit: u64) -> u64 {
+@@ -184,7 +189,7 @@
+
+     fn receive_with_limit(
+         &self,
+-        receiver: &mut mpsc::Receiver<PumpMessage>,
++        receiver: &mut Option<mpsc::Receiver<PumpMessage>>,
+         requested_limit: u64,
+     ) -> Result<ReadResult, BodyError> {
+         if let Some(result) = self.check_terminal() {
+@@ -203,7 +208,7 @@
+         }
+
+         loop {
+-            let message = receiver.blocking_recv();
++            let message = receiver.as_mut().and_then(mpsc::Receiver::blocking_recv);
+
+             // Cancellation/expiry wins a race with an already-buffered chunk.
+             if let Some(result) = self.check_terminal() {
+@@ -245,7 +250,7 @@
+
+     fn lock_reader(
+         &self,
+-    ) -> Result<std::sync::MutexGuard<'_, mpsc::Receiver<PumpMessage>>, BodyError> {
++    ) -> Result<std::sync::MutexGuard<'_, Option<mpsc::Receiver<PumpMessage>>>, BodyError> {
+         match self.receiver.try_lock() {
+             Ok(receiver) => Ok(receiver),
+             Err(TryLockError::WouldBlock) => Err(BodyError::ConcurrentRead),
+@@ -722,10 +727,52 @@
+     );
+     let (sender, receiver) = mpsc::channel(channel_capacity);
+     let (control_sender, control) = watch::channel(PumpControl::Running);
+-    let state = BodyState {
+-        receiver: Mutex::new(receiver),
++    let signals = PumpSignals {
+         wake_sender: sender.clone(),
+         control_sender,
++    };
++    let handle = make_handle(
++        hard_limit,
++        declared_length,
++        host,
++        sinks,
++        shutdown,
++        Some((receiver, signals)),
++    );
++    BodyRegistration {
++        handle,
++        pump: BodyPump {
++            sender,
++            control,
++            hard_limit,
++        },
++    }
++}
++
++// Preserve expiry and the single-reader rule even when the transport has
++// already ended. The first read observes EOF without allocating channels.
++pub(crate) fn empty(
++    hard_limit: u64,
++    declared_length: Option<u64>,
++    host: &'static RocHost,
++    sinks: BodySinkService,
++    shutdown: ShutdownController,
++) -> BodyHandle {
++    make_handle(hard_limit, declared_length, host, sinks, shutdown, None)
++}
++
++fn make_handle(
++    hard_limit: u64,
++    declared_length: Option<u64>,
++    host: &'static RocHost,
++    sinks: BodySinkService,
++    shutdown: ShutdownController,
++    transport: Option<(mpsc::Receiver<PumpMessage>, PumpSignals)>,
++) -> BodyHandle {
++    let (receiver, signals) = transport.unzip();
++    let state = BodyState {
++        receiver: Mutex::new(receiver),
++        signals,
+         terminal: Mutex::new(None),
+         hard_limit,
+         declared_length,
+@@ -765,16 +812,9 @@
+         });
+     }
+
+-    BodyRegistration {
+-        handle: BodyHandle {
+-            raw: payload.cast::<u64>(),
+-            host,
+-        },
+-        pump: BodyPump {
+-            sender,
+-            control,
+-            hard_limit,
+-        },
++    BodyHandle {
++        raw: payload.cast::<u64>(),
++        host,
+     }
+ }
+
+@@ -1250,6 +1290,28 @@
+         )
+     }
+
++    #[tokio::test]
++    async fn empty_body_never_blocks_and_respects_expiry() {
++        let make = || {
++            empty(
++                1024,
++                None,
++                test_host(),
++                BodySinkService::activate(Vec::new(), 1, Duration::from_secs(1)).unwrap(),
++                ShutdownController::new(),
++            )
++        };
++        let body = make();
++        let guard = body.state().lock_reader().unwrap();
++        assert!(matches!(body.read(0), Err(BodyError::ConcurrentRead)));
++        drop(guard);
++        assert!(body.read_all(0).unwrap().is_empty());
++        assert!(matches!(body.read(0), Ok(ReadResult::End)));
++        let expired = make();
++        expired.expire();
++        assert!(matches!(expired.read(0), Err(BodyError::RequestFinished)));
++    }
++
+     fn temp_dir() -> PathBuf {
+         let unique = SystemTime::now()
+             .duration_since(UNIX_EPOCH)
+@@ -1682,7 +1744,14 @@
+
+         assert_eq!(registration.handle.state().terminal(), Some(expected));
+         assert_eq!(
+-            *registration.handle.state().control_sender.borrow(),
++            *registration
++                .handle
++                .state()
++                .signals
++                .as_ref()
++                .unwrap()
++                .control_sender
++                .borrow(),
+             PumpControl::Drain
+         );
+     }

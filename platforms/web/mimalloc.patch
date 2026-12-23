@@ -1,0 +1,21 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -26,4 +26,7 @@
+ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(no_roc_std_helpers)"] }
+
++[target.x86_64-unknown-linux-musl.dependencies]
++libmimalloc-sys = { version = "=0.1.49", features = ["v2", "no_thp", "override"] }
++
+ [dependencies]
+ libc = "0.2.180"
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -8,4 +8,8 @@
+ #![allow(improper_ctypes_definitions)]
+
++// Link the C allocator overrides into the static host for both Rust and Roc.
++#[cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "musl"))]
++use libmimalloc_sys as _;
++
+ mod abi;
+ #[cfg(feature = "benchmark-instrumentation")]

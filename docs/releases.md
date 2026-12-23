@@ -1,0 +1,48 @@
+# Releases and versions
+
+What a Rook release covers and what a version number promises. 0.1 is the first
+release.
+
+## Versions
+
+- Before 1.0, any release can break anything: APIs, defaults, generated code and
+  the `rook` command. There is no deprecation period.
+- Every breaking change is in the release notes, with what to change in an app.
+- One version covers the whole repository. A release is a tag such as `v0.1.0`.
+  The minor number goes up for a release with new features or breaking changes,
+  and the patch number for one with fixes only.
+- A release holds `rook-VERSION-SYSTEM.tar.gz` for each system: the libraries and
+  the `rook` command, for an app in its own repository. `zig build kit` packs them.
+- The native web platform is built apart from the libraries. Its archives are
+  tagged `rook-web-0.1-COMMIT`, and each Rook release pins one by its SHA-256.
+- Migrations already applied to a database keep working. Rook compares their
+  source, so a release never edits one.
+- Each release works with one Roc version, the one in
+  [`.roc-version`](../.roc-version). Rook 0.1 needs Roc 0.1.0.
+
+## Packages
+
+| In 0.1 | Preview |
+| --- | --- |
+| `rook`, `rook-server`, `rook-log` | `rook-dbos`, `rook-temporal`, `rook-worker` |
+| `rook-sql`, `rook-jobs` | `rook-mail`, `rook-trace` |
+| `rook-auth`, `rook-auth-sqlite`, `rook-auth-postgres` | `rook-mcp`, `llm` |
+| `rook-s3`, `rook-crawl` | |
+
+A preview package is in the repository but is not part of the release, and
+release notes may leave out its changes. To move one into a release,
+give it a README, review it against the [review guide](review.md), and use
+it in an example.
+
+## Platforms
+
+Every app runs on Rook's own web platform, which extends basic-webserver
+0.22.0. In 0.1 it targets Linux x86-64 and macOS 11 or later on Apple silicon, both in
+one package.
+
+## License
+
+Rook is under the [Universal Permissive License 1.0](../LICENSE), as Roc and
+basic-webserver are. The native platform archive in a release carries it as
+`ROOK_LICENSE`, basic-webserver's as `LICENSE`, and the notices of everything
+linked into it.

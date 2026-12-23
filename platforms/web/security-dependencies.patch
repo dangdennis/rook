@@ -1,0 +1,24 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -28,11 +28,11 @@
+ [dependencies]
+-libc = "=0.2.172"
+-libsqlite3-sys = { version = "=0.33.0", features = ["bundled"] }
++libc = "0.2.180"
++libsqlite3-sys = { version = "=0.39.1", features = ["bundled"] }
+ bytes = "=1.11.1"
+ brotli = "=8.0.4"
+-cap-primitives = "=4.0.2"
++cap-primitives = "=4.0.3"
+ flate2 = "=1.1.9"
+-zstd = { version = "=0.13.3", default-features = false }
++zstd = { version = "=0.13.4", default-features = false }
+ futures = "=0.3.31"
+-h2 = "=0.4.15"
++h2 = "=0.4.16"
+ hyper = { version = "=1.6.0", features = ["http1", "http2", "client", "server"] }
+@@ -48,3 +48,3 @@
+ serde_json = "=1.0.140"
+-tokio = { version = "=1.45.0", features = ["rt", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
++tokio = { version = "=1.53.3", features = ["rt", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+ tower-service = "=0.3.3"

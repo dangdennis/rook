@@ -1,0 +1,8 @@
+variant,sql,calls,rows
+original,BEGIN,20,0
+original,COMMIT,20,0
+original,DISCARD ALL,20,0
+original,SET LOCAL statement_timeout = '5000ms',20,0
+original,lookup,20,20
+native,DISCARD ALL,20,0
+native,lookup,20,20

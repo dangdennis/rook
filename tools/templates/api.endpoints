@@ -1,0 +1,14 @@
+api_index = Route.get("/api/__PATH__")
+api_create = Route.post("/api/__PATH__")
+api_show = Route.get("/api/__PATH__").capture_with("id", Id.codec)
+
+api_index_route = api_index.query(pagination).document({ name: "__PATH__.api.index", body: [], responses: [Route.response(200, rows_json),Route.response(500, plain)] })
+api_create_route = api_create.body(Body.json(create_body)).document({ name: "__PATH__.api.create", responses: [Route.located(201, created_json),Route.response(400, Route.bad_request_content),Route.response(403, plain),Route.response(409, Route.field_error_content),Route.response(415, plain),Route.response(422, Route.field_error_content),Route.response(500, plain)] })
+api_index_handler! = |input| Ok(listing(list!(input.context.db, input.query), Api))
+api_create_handler! = |input| submit!(input.request, input.body, input.context.db, Api)
+api_detail = Output.resource(api_show,"__PATH__.api.show",create_body.schema,|input|
+    match find!(input.context.db,input.params) {
+        Found(row) => Ok(row)
+        Missing => Err(Missing)
+        ReadFailed => Err(ReadFailed)
+    })

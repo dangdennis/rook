@@ -1,0 +1,10 @@
+[package]
+name = "rook-tls-proxy"
+edition = "2021"
+license = "UPL-1.0"
+version = "0.1.0"
+publish = false
+
+[dependencies]
+tokio.workspace = true
+tokio-rustls.workspace = true

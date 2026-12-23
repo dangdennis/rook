@@ -1,0 +1,24 @@
+#!/bin/sh
+# `zig build kit`: pack what an app outside this repository needs, once per
+# system, from the committed files and the `rook` built for that system in
+# OUTPUT/SYSTEM/rook. Each archive unpacks to rook-VERSION/, and SHA256SUMS
+# names them all.
+set -eu
+cd "$(dirname "$0")/.."
+output=$1
+version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
+rm -f "$output"/*.tar.gz "$output/SHA256SUMS"
+for system in linux-x86_64 macos-arm64; do
+	archive="$output/rook-$version-$system.tar.gz"
+	# The commit's own time, so packing a commit twice gives the same bytes.
+	git archive --format=tar --mtime="$(git log -1 --format=%cI)" \
+		--prefix="rook-$version/bin/" --add-file="$output/$system/rook" \
+		--prefix="rook-$version/" HEAD \
+		.roc-version LICENSE README.md docs/releases.md docs/roc-bugs.md \
+		libraries platforms/web/package.json toolchain.json tools/README.md tools/templates |
+		gzip -n >"$archive"
+done
+cd "$output"
+if command -v sha256sum >/dev/null; then sha256sum ./*.tar.gz; else shasum -a 256 ./*.tar.gz; fi |
+	sed 's|\./||' >SHA256SUMS
+cat SHA256SUMS

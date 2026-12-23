@@ -1,0 +1,15 @@
+#!/bin/sh
+# `zig build durable`: lint and test the linked Roc worker in platforms/durable,
+# then recover its workflows on throwaway DBOS and Temporal servers. --bench also
+# measures replay. Needs what `mise run setup:platform` installs.
+set -eu
+cd "$(dirname "$0")/../platforms/durable"
+rustup component add rustfmt clippy
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked
+bash tests/live.sh
+if [ "${1:-}" = --bench ]; then
+	cargo test --locked replay_benchmark -- --ignored --nocapture
+fi

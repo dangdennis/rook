@@ -1,0 +1,72 @@
+Keep the HTTP/1 connection task free to poll streamed request bodies.
+
+--- a/src/http_server.rs
++++ b/src/http_server.rs
+@@ -2350,6 +2350,12 @@
+             let file_method = parts.method.clone();
+             let file_headers = parts.headers.clone();
+             let body_idle_timeout = context.config.body_idle_timeout;
++            let route = crate::inline::Route::of(parts.method.as_str(), parts.uri.path());
++            let dispatch = if http1_activity.is_some() {
++                http1_dispatch(route, body.as_ref())
++            } else {
++                route.dispatch()
++            };
+             let body_handle = if let Some(body) = body {
+                 let registration = register_body(
+                     context.config.body_max_bytes,
+@@ -2385,7 +2391,6 @@
+             let handler_response_semantics = response_semantics.clone();
+             let handler_telemetry = telemetry.clone();
+             let admission_metrics = context.telemetry.metrics();
+-            let route = crate::inline::Route::of(parts.method.as_str(), parts.uri.path());
+             let job = move |class| RocScheduledJob {
+                 admission: RocJobAdmission::new(class, admission_metrics),
+                 job: RocJob::Ordinary(OrdinaryRocJob {
+@@ -2403,7 +2408,7 @@
+                     completion,
+                 }),
+             };
+-            let inline = match route.dispatch() {
++            let inline = match dispatch {
+                 crate::inline::Dispatch::Inline => context.roc_executor.try_reserve_active(),
+                 crate::inline::Dispatch::Pool => None,
+             };
+@@ -2746,6 +2751,20 @@
+     }
+ }
+
++fn http1_dispatch(
++    route: crate::inline::Route,
++    body: Option<&RequestBodyStream>,
++) -> crate::inline::Dispatch {
++    // Hyper polls the HTTP/1 connection and the service on the same task.
++    // A synchronous body read here would wait for that very task to feed
++    // the pump. block_in_place can only hand *other* tasks to another worker.
++    if body.is_some() {
++        crate::inline::Dispatch::Pool
++    } else {
++        route.dispatch()
++    }
++}
++
+ fn http1_request_body(body: hyper::body::Incoming) -> Option<RequestBodyStream> {
+     // Only the HTTP parser can establish EOF. A method or an absent
+     // Content-Length alone cannot exclude a chunked upload.
+@@ -3721,7 +3740,15 @@
+                 hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+                     let tx = tx.clone();
+                     async move {
+-                        let data = if let Some(mut stream) = http1_request_body(req.into_body()) {
++                        let body = http1_request_body(req.into_body());
++                        let route = crate::inline::Route::of("GET", "/body-test");
++                        let expected_dispatch = if expected.is_some() {
++                            crate::inline::Dispatch::Pool
++                        } else {
++                            route.dispatch()
++                        };
++                        assert_eq!(http1_dispatch(route, body.as_ref()), expected_dispatch);
++                        let data = if let Some(mut stream) = body {
+                             let mut bytes = Vec::new();
+                             while let Some(frame) = stream.next().await {
+                                 bytes.extend_from_slice(&frame.unwrap());

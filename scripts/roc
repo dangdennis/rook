@@ -1,0 +1,16 @@
+#!/bin/sh
+# Run the project compiler without changing the global Roc installation.
+# `zig build setup` installs it; every `zig build` step that compiles Roc runs setup first.
+root=$(cd "$(dirname "$0")/.." && pwd)
+compiler="$root/.tools/roc/roc"
+if [ ! -x "$compiler" ]; then
+	echo "Project compiler missing. Run: zig build setup" >&2
+	exit 1
+fi
+expected="Roc compiler version $(cat "$root/.roc-version")"
+actual=$("$compiler" version)
+if [ "$actual" != "$expected" ]; then
+	echo "Compiler mismatch: $actual. Run: zig build setup" >&2
+	exit 1
+fi
+XDG_CACHE_HOME="$root/.cache" exec "$compiler" "$@"

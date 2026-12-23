@@ -1,0 +1,14 @@
+--- a/src/http_server.rs
++++ b/src/http_server.rs
+@@ -2648,7 +2648,10 @@
+     let mut builder = hyper::server::conn::http1::Builder::new();
+     builder
+         .max_headers(context.config.request_metadata.max_header_fields())
+-        .max_buf_size(HTTP1_MAX_HEAD_BYTES);
++        .max_buf_size(HTTP1_MAX_HEAD_BYTES)
++        // Write the responses to pipelined requests together instead of
++        // flushing after each one. Requests are still answered in order.
++        .pipeline_flush(true);
+     let connection = builder.serve_connection(
+         io,
+         hyper::service::service_fn(move |request: hyper::Request<hyper::body::Incoming>| {

@@ -1,0 +1,16 @@
+#!/bin/sh
+# `zig build audit`: check every lockfile that ships against the published
+# security advisories. Needs the network, cargo and npm.
+set -eu
+cd "$(dirname "$0")/.."
+version=0.23.0
+root="$PWD/.tools/cargo-audit-$version"
+if [ ! -x "$root/bin/cargo-audit" ]; then
+	cargo install cargo-audit --quiet --locked --version "$version" --root "$root"
+fi
+for lock in platforms/web/Cargo.lock platforms/durable/Cargo.lock examples/dbos/worker/Cargo.lock libraries/rook-s3/resize/Cargo.lock; do
+	echo "Auditing $lock"
+	"$root/bin/cargo-audit" audit --file "$lock"
+done
+cd examples/order-workflow/client
+npm audit --ignore-scripts

@@ -1,0 +1,109 @@
+Rook patch against basic-webserver 4536fe566ad2649b7e1245ed8326af36668eb57d
+(pinned by upstream.lock).
+Add Preserve so callers can retain SQLite's journal policy instead of forcing a change.
+
+--- a/platform/Sqlite.roc
++++ b/platform/Sqlite.roc
+@@ -56,8 +56,8 @@
+ 		synchronous : Synchronous,
+ 	}
+ 
+-	## SQLite rollback-journal policy applied and verified on every connection.
+-	JournalMode : [Delete, Wal]
++	## Preserve leaves the journal policy to SQLite. Delete and Wal apply the requested mode to each connection.
++	JournalMode : [Delete, Wal, Preserve]
+ 
+ 	## `Full` is the durable default. `Normal` trades power-loss durability for
+ 	## substantially faster commits while preserving database consistency.
+@@ -435,6 +435,7 @@
+ 			match config.journal_mode {
+ 				Delete => 0
+ 				Wal => 1
++				Preserve => 2
+ 			}
+ 		raw_synchronous =
+ 			match config.synchronous {
+--- a/src/sqlite.rs
++++ b/src/sqlite.rs
+@@ -63,6 +63,7 @@
+ 
+ #[derive(Clone, Copy)]
+ enum JournalMode {
++    Preserve,
+     Delete,
+     Wal,
+ }
+@@ -116,20 +117,23 @@
+         // These settings are applied to every connection, not just the fixture
+         // creator or the first connection in the pool.
+         connection.execute_control("PRAGMA foreign_keys = ON;")?;
+-        let (journal_sql, expected_journal) = match config.journal_mode {
+-            JournalMode::Delete => ("PRAGMA journal_mode = DELETE;", "delete"),
+-            JournalMode::Wal => ("PRAGMA journal_mode = WAL;", "wal"),
++        let policy = match config.journal_mode {
++            JournalMode::Preserve => None,
++            JournalMode::Delete => Some(("PRAGMA journal_mode = DELETE;", "delete")),
++            JournalMode::Wal => Some(("PRAGMA journal_mode = WAL;", "wal")),
+         };
+-        connection.execute_control(journal_sql)?;
+-        let actual_journal = connection.query_control_text("PRAGMA journal_mode;")?;
+-        if !actual_journal.eq_ignore_ascii_case(expected_journal) {
+-            return Err((
+-                libsqlite3_sys::SQLITE_ERROR,
+-                format!(
+-                    "SQLite did not activate requested journal mode {expected_journal}; \
+-                     active mode is {actual_journal}"
+-                ),
+-            ));
++        if let Some((journal_sql, expected_journal)) = policy {
++            connection.execute_control(journal_sql)?;
++            let actual_journal = connection.query_control_text("PRAGMA journal_mode;")?;
++            if !actual_journal.eq_ignore_ascii_case(expected_journal) {
++                return Err((
++                    libsqlite3_sys::SQLITE_ERROR,
++                    format!(
++                        "SQLite did not activate requested journal mode {expected_journal}; \
++                         active mode is {actual_journal}"
++                    ),
++                ));
++            }
+         }
+         connection.execute_control(match config.synchronous {
+             Synchronous::Full => "PRAGMA synchronous = FULL;",
+@@ -1214,6 +1218,7 @@
+     let journal_mode = match journal_mode {
+         0 => JournalMode::Delete,
+         1 => JournalMode::Wal,
++        2 => JournalMode::Preserve,
+         _ => return Err("unknown SQLite journal mode"),
+     };
+     let synchronous = match synchronous {
+@@ -1851,6 +1856,28 @@
+     }
+ 
+     #[test]
++    fn preserve_keeps_existing_journal_mode_on_every_connection() {
++        for (setup, expected) in [(JournalMode::Delete, "delete"), (JournalMode::Wal, "wal")] {
++            let database = TestDatabase::new(expected);
++            let mut cfg = test_config(1);
++            cfg.journal_mode = setup;
++            let mut original = Connection::open(&database.sqlite_path, cfg).unwrap();
++            original.execute_control("CREATE TABLE sample(id INTEGER)").unwrap();
++            drop(original);
++            cfg.journal_mode = JournalMode::Preserve;
++            let pool = DatabasePool::open(&database.sqlite_path, 2, cfg).unwrap();
++            let mut first = pool.acquire().unwrap();
++            let mut second = pool.acquire().unwrap();
++            for connection in [&mut first, &mut second] {
++                assert_eq!(connection.query_control_text("PRAGMA journal_mode").unwrap(), expected);
++                assert_eq!(scalar_i64(connection, "PRAGMA foreign_keys"), 1);
++            }
++            pool.release(first);
++            pool.release(second);
++        }
++    }
++
++    #[test]
+     fn duplicate_binding_names_are_detected() {
+         assert_eq!(
+             first_duplicate_name([":one", ":two", ":one", ":three"]),

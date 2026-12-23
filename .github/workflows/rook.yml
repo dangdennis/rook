@@ -1,0 +1,50 @@
+name: Rook
+# The integration suites: compiled apps, real processes and PostgreSQL. Each
+# step is a `zig build` step; `mise run ci` runs them all locally.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rook-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  suite:
+    # Independent suites run in parallel; each builds the apps it needs.
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: packages
+            steps: rook/consumers rook/test-assets rook/test-logs rook/test-routes
+          - name: apps
+            steps: rook/build rook/test rook/docs rook/test-docs rook/test-shop rook/test-site
+          - name: gallery
+            steps: examples/gallery examples/gallery-postgres
+          - name: storage
+            steps: rook/test-storage rook/test-postgres rook/test-postgres-package
+          - name: jobs
+            steps: rook/jobs
+          - name: dbos
+            steps: rook/test-dbos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac
+        with:
+          install: false
+      - run: mise trust --all && mise run setup:platform
+      - run: mise exec -- zig build ${{ matrix.steps }}
+  site-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: docker build -f site/Dockerfile .
+      - run: docker build -f docs/Dockerfile .

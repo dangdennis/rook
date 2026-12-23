@@ -1,0 +1,17 @@
+    ShopId :: { value : PathSegment }.{
+        parse : Str -> Try(ShopId,[BadRequest(Str)])
+        parse = |value| if value.is_empty() or value.count_utf8_bytes() > 128 { Err(BadRequest("Invalid shop")) } else { Ok(ShopId.{value: PathSegment.parse(value)?}) }
+        text : ShopId -> Str
+        text = |id| id.value.to_str()
+        codec : Route.PathCodec(ShopId)
+        codec = Route.PathCodec.new({parse: |seg| parse(seg.to_str()), format: |id| id.value, schema: JsonSchema.string, example: "main"})
+        parser_for = codec.parser()
+        encoder_for = codec.encoder()
+    }
+    ShopItem : {shop:ShopId,id:Id}
+    shop_show : Route.Endpoint(ShopItem)
+    shop_show = Route.get("/shops/:shop/__PATH__/:id").params({ shop:ShopId.codec, id:Id.codec })
+    shop_action = shop_show.document({name:"__PATH__.shop.show",body:[],responses:[Route.response(200,html),Route.response(400,Route.bad_request_content),Route.response(404,plain),Route.response(500,plain)]}).handle(|input| {
+        if ShopId.text(input.params.shop) != Identity.Principal.owner(input.context.db.principal) { return Ok(Res.not_found()) }
+        Ok(detail(find!(input.context.db,input.params.id),HtmlPage))
+    })

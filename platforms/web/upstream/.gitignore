@@ -1,0 +1,77 @@
+### Do not modify these first three ignore rules.  Needed to ignore binary files with no extension ###
+# Ignore all files including binary files that have no extension
+*
+# Unignore all files with extensions
+!*.*
+# Unignore all directories
+!*/
+# Specifically keep these files with no extension
+!LICENSE*
+
+# Ignore generated docs
+generated-docs/
+
+target/
+
+app
+*.o
+*.so
+*.so.*
+.DS_Store
+*.a
+*.dylib
+*.ll
+
+# roc linking files
+dynhost
+*.rm
+*.rh
+
+examples/main
+examples/todos
+examples/http
+examples/echo
+examples/sleep
+examples/file
+examples/dir
+examples/env
+examples/command
+examples/sqlite
+examples/sqlite3
+examples/hello-web
+examples/form-file-upload
+
+# for form-file-upload test
+curl_file_output.txt
+# for form-url-encoded test
+curl_form_output.txt
+
+.DS_Store
+
+# Committed prebuilt link inputs for the platform's targets (these override the
+# *.o / *.a ignores above so a normal `git add` picks them up).
+!platform/targets/*/rcrt1.o
+!platform/targets/*/libc.a
+!platform/targets/*/libunwind.a
+# Host libraries are rebuilt by scripts/build.py and are NOT committed.
+platform/targets/*/libhost.a
+platform/targets/*/host.lib
+# Generated Windows host libraries, provenance, and license notices.
+platform/targets/x64win/
+
+# build script artifacts
+build
+
+# sqlite database temp file
+*.db-shm
+
+basic-cli/
+
+# Release artifacts
+*.tar.zst
+dist/
+.release/
+
+# Python helper caches
+__pycache__/
+*.pyc

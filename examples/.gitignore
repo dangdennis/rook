@@ -1,0 +1,4 @@
+# Apps build into .build/; the examples keep their databases beside them.
+.build/
+*.sqlite
+*.db

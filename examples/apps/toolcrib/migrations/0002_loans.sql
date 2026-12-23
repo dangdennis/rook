@@ -1,0 +1,1 @@
+CREATE TABLE loans (tool TEXT PRIMARY KEY NOT NULL REFERENCES tools(slug), borrower TEXT NOT NULL)

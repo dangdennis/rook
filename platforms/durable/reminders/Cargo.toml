@@ -1,0 +1,22 @@
+[package]
+name = "rook-reminders"
+edition = "2021"
+license = "UPL-1.0"
+version = "0.1.0"
+
+[dependencies]
+temporalio-sdk.workspace = true
+temporalio-workflow.workspace = true
+temporalio-client.workspace = true
+temporalio-common.workspace = true
+temporalio-macros.workspace = true
+dbos.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+futures.workspace = true
+rusqlite.workspace = true
+
+[build-dependencies]
+cc.workspace = true

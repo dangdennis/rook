@@ -1,0 +1,20 @@
+name: Check
+# Manual, like every workflow here: pull requests merge on a local `mise run ci`
+# (see CONTRIBUTING.md). This job runs its quick part, `mise run check`.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac
+        with:
+          install: false
+      - run: mise trust && mise run setup
+      - run: mise run check

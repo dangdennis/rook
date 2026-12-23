@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+<linearGradient id="tile" x1="0.15" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="#ffb36b"/><stop offset=".42" stop-color="#ff6a3d"/><stop offset=".78" stop-color="#d8306b"/><stop offset="1" stop-color="#8a3fe0"/></linearGradient>
+<radialGradient id="glow" cx=".2" cy="0" r=".9"><stop offset="0" stop-color="#fff" stop-opacity=".4"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<linearGradient id="piece" x1=".03" y1=".33" x2=".97" y2=".67"><stop offset=".52" stop-color="#fffaf4"/><stop offset=".53" stop-color="#ffe3d3"/></linearGradient>
+</defs>
+<rect width="64" height="64" rx="14" fill="url(#tile)"/>
+<rect width="64" height="64" rx="14" fill="url(#glow)"/>
+<polygon transform="rotate(-9 32.6 32.0)" points="16.6,10.9 23.7,10.9 23.7,16.4 29.1,16.4 29.1,10.9 36.2,10.9 36.2,16.4 41.6,16.4 41.6,10.9 48.6,10.9 48.6,22.3 43.5,26.1 44.5,43.0 48.6,46.8 48.6,53.1 16.6,53.1 16.6,46.8 20.8,43.0 21.8,26.1 16.6,22.3" fill="url(#piece)"/>
+</svg>

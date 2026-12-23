@@ -1,0 +1,621 @@
+Rook patch against basic-webserver 4536fe566ad2649b7e1245ed8326af36668eb57d
+(pinned by upstream.lock). Add pull-based outbound HTTP reads with independent
+deadline cleanup and a versioned ABI boundary. Keep Hyper and rustls.
+
+diff --git a/platform/Http.roc b/platform/Http.roc
+index bb74d60..d3bc2eb 100644
+--- a/platform/Http.roc
++++ b/platform/Http.roc
+@@ -86,6 +86,37 @@ Http :: [].{
+ 		send_validated!(canonical_request, config)
+ 	}
+ 
++	## Continue reading the body, or close it without reading the rest.
++	StreamAction : [Continue, Stop]
++
++	## A request or transport failure, or an error returned by a callback.
++	StreamError(e) : [InvalidUrl(Url.ParseErr), InvalidRequest(Str), HttpErr(TransportErr), Callback(e)]
++
++	## Send a request, deliver its head, then read body chunks as they arrive.
++	## The head has status and headers, and an empty body. Return Stop from
++	## either callback to close the body early. Callback errors also close it.
++	## Request.timeout is a total deadline, not a timeout per chunk. The
++	## default response byte cap applies to the entire stream.
++	send_stream! : Request, (Response => Try(StreamAction, e)), (List(U8) => Try(StreamAction, e)) => Try({}, StreamError(e))
++	send_stream! = |request, on_head!, on_chunk!|
++		send_stream_with!(request, default_config, on_head!, on_chunk!)
++
++	## Like send_stream!, with a caller-selected total timeout and body cap.
++	send_stream_with! : Request, Config, (Response => Try(StreamAction, e)), (List(U8) => Try(StreamAction, e)) => Try({}, StreamError(e))
++	send_stream_with! = |request, config, on_head!, on_chunk!| {
++		url = Url.parse(Request.uri(request)) ? InvalidUrl
++		canonical = request.with_uri(Url.to_str(Url.without_fragment(url)))
++		args = InternalHttp.to_host_request(
++			canonical,
++			config_timeout_millis(config),
++			config_max_response_bytes(config),
++		)
++		head = exchange!({ ..args, operation: open_stream_operation })?
++		result = consume_stream!(head, on_head!, on_chunk!)
++		_ = exchange!(stream_command(close_stream_operation, head.stream_id))
++		result
++	}
++
+ 	## Encode a value as JSON and set it as the request body.
+ 	##
+ 	## This uses Roc's builtin JSON encoder, so the value's type determines the
+@@ -158,19 +189,13 @@ Http :: [].{
+ # private prevents get!/get_utf8! from exposing an impossible InvalidUrl error.
+ send_validated! : Request.Request, Http.Config => Try(Response.Response, [InvalidRequest(Str), HttpErr(InternalHttp.TransportErr)])
+ send_validated! = |request, config| {
+-	host_response =
+-		match Host.http_send_request!(
+-			InternalHttp.to_host_request(
+-				request,
+-				config_timeout_millis(config),
+-				config_max_response_bytes(config),
+-			),
+-		) {
+-			Ok(response) => response
+-			Err(InvalidRequest(detail)) => return Err(InvalidRequest(detail))
+-			Err(Transport(err)) => return Err(HttpErr(err))
+-		}
+-
++	host_response = exchange!(
++		InternalHttp.to_host_request(
++			request,
++			config_timeout_millis(config),
++			config_max_response_bytes(config),
++		),
++	)?
+ 	Ok(InternalHttp.from_host_response(host_response))
+ }
+ 
+@@ -179,3 +204,50 @@ config_timeout_millis = |Config(config)| config.timeout_ms
+ 
+ config_max_response_bytes : Http.Config -> U64
+ config_max_response_bytes = |Config(config)| config.max_response_bytes
++
++# These private operation codes match the native dispatch in src/http.rs.
++open_stream_operation : U8
++open_stream_operation = 1
++read_stream_operation : U8
++read_stream_operation = 2
++close_stream_operation : U8
++close_stream_operation = 3
++
++stream_command : U8, U64 -> InternalHttp.OutboundRequestToHost
++stream_command = |operation, stream_id| {
++	method: 0,
++	method_ext: "",
++	headers: [],
++	uri: "",
++	body: [],
++	timeout_ms: 0,
++	max_response_bytes: 0,
++	operation,
++	stream_id,
++}
++
++exchange! : InternalHttp.OutboundRequestToHost => Try(InternalHttp.OutboundResponseFromHost, [InvalidRequest(Str), HttpErr(InternalHttp.TransportErr)])
++exchange! = |command| match Host.http_send_request!(command) {
++	Ok(response) => Ok(response)
++	Err(InvalidRequest(detail)) => Err(InvalidRequest(detail))
++	Err(Transport(err)) => Err(HttpErr(err))
++}
++
++consume_stream! : InternalHttp.OutboundResponseFromHost, (Response.Response => Try(Http.StreamAction, e)), (List(U8) => Try(Http.StreamAction, e)) => Try({}, [InvalidRequest(Str), HttpErr(InternalHttp.TransportErr), Callback(e)])
++consume_stream! = |head, on_head!, on_chunk!| {
++	decision = on_head!(InternalHttp.from_host_response(head)) ? Callback
++	if decision == Stop {
++		return Ok({})
++	}
++	while True {
++		chunk = exchange!(stream_command(read_stream_operation, head.stream_id))?
++		if chunk.body.is_empty() {
++			break
++		}
++		action = on_chunk!(chunk.body) ? Callback
++		if action == Stop {
++			break
++		}
++	}
++	Ok({})
++}
+diff --git a/platform/InternalHttp.roc b/platform/InternalHttp.roc
+index c8cf58e..6edaaf3 100644
+--- a/platform/InternalHttp.roc
++++ b/platform/InternalHttp.roc
+@@ -60,10 +60,13 @@ InternalHttp :: [].{
+ 		body : List(U8),
+ 		timeout_ms : U64,
+ 		max_response_bytes : U64,
++		operation : U8,
++		stream_id : U64,
+ 	}
+ 
+ 	OutboundResponseFromHost : {
+ 		status : U16,
++		stream_id : U64,
+ 		headers : List(HostHeader),
+ 		body : List(U8),
+ 	}
+@@ -80,8 +83,13 @@ InternalHttp :: [].{
+ 			body: Request.body(request),
+ 			timeout_ms: to_host_timeout(Request.timeout(request), default_timeout_ms),
+ 			max_response_bytes,
++			operation: buffered_operation,
++			stream_id: 0,
+ 		}
+ 	}
+ 
++	buffered_operation : U8
++	buffered_operation = 0
++
+ 	from_host_response : OutboundResponseFromHost -> Response.Response
+ 	from_host_response = |response|
+diff --git a/platform/main.roc b/platform/main.roc
+index 69f9961..4e59206 100644
+--- a/platform/main.roc
++++ b/platform/main.roc
+@@ -82,7 +82,7 @@ platform "webserver"
+ 		"hosted_file_time_modified": Host.file_time_modified!,
+ 		"hosted_file_write_bytes": Host.file_write_bytes!,
+ 		"hosted_file_write_utf8": Host.file_write_utf8!,
+-		"hosted_http_send_request": Host.http_send_request!,
++		"hosted_http_exchange_v2": Host.http_send_request!,
+ 		"hosted_path_type": Host.path_type!,
+ 		"hosted_readiness_create": Host.readiness_create!,
+ 		"hosted_readiness_set": Host.readiness_set!,
+diff --git a/src/http.rs b/src/http.rs
+index 57fabfb..1eae511 100644
+--- a/src/http.rs
++++ b/src/http.rs
+@@ -1,14 +1,16 @@
+ use crate::abi::roc_host;
+-use crate::bounded_gate::{AcquireError, AsyncBoundedGate, BoundedGate};
++use crate::bounded_gate::{AcquireError, AsyncBoundedGate, BoundedGate, Permit};
+ use crate::http_error::{
+     classify_client_error, classify_response_error, DnsError, Endpoint, TransportError,
+ };
+ use crate::roc_platform_abi::*;
+ use hyper::body::Body;
++use std::collections::BTreeMap;
+ use std::future::Future;
+ use std::mem::ManuallyDrop;
+ use std::net::{SocketAddr, ToSocketAddrs};
+ use std::pin::Pin;
++use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex};
+ use std::task::{Context, Poll};
+ use std::time::{Duration, Instant};
+@@ -110,6 +112,27 @@ struct OutboundHttp {
+     dns_gate: AsyncBoundedGate,
+ }
+ 
++// Streams share the outbound admission budget, but cannot use all its slots.
++static STREAM_GATE: BoundedGate = BoundedGate::new(16, 0);
++static STREAMS: Mutex<BTreeMap<u64, OpenBody>> = Mutex::new(BTreeMap::new());
++static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
++
++struct OpenBody {
++    body: hyper::body::Incoming,
++    endpoint: Endpoint,
++    deadline: Instant,
++    limit: u64,
++    received: u64,
++    deadline_task: Option<tokio::task::AbortHandle>,
++    _request_permit: Permit<'static>,
++    _stream_permit: Permit<'static>,
++}
++
++struct ResponseHead {
++    status: u16,
++    headers: Vec<(String, String)>,
++}
++
+ static OUTBOUND_HTTP: Mutex<Option<Arc<OutboundHttp>>> = Mutex::new(None);
+ static OUTBOUND_GATE: BoundedGate = BoundedGate::new(MAX_ACTIVE_OUTBOUND, MAX_QUEUED_OUTBOUND);
+ 
+@@ -172,6 +195,10 @@ fn outbound_http() -> Arc<OutboundHttp> {
+ /// Release the outbound client and join its runtime after all Roc callbacks and
+ /// the application shutdown hook have completed.
+ pub(crate) fn shutdown() {
++    STREAMS
++        .lock()
++        .expect("outbound stream registry poisoned")
++        .clear();
+     let outbound = OUTBOUND_HTTP
+         .lock()
+         .expect("outbound HTTP global mutex poisoned")
+@@ -354,6 +381,7 @@ fn internal_response_to_roc(response: InternalResponse, roc_host: &RocHost) -> H
+         body: unsafe { RocListWith::<u8, false>::from_slice(&response.body, roc_host) },
+         headers: build_roc_headers(&response.headers, roc_host),
+         status: response.status,
++        stream_id: 0,
+     }
+ }
+ 
+@@ -578,8 +606,183 @@ fn transport_error(error: TransportError, roc_host: &RocHost) -> HostHttpSendReq
+     ))
+ }
+ 
++// Operation codes are private to this host ABI and Http.roc.
++const OPEN_STREAM: u8 = 1;
++const READ_STREAM: u8 = 2;
++const CLOSE_STREAM: u8 = 3;
++
++fn remaining(deadline: Instant) -> Result<Duration, TransportError> {
++    let left = deadline.saturating_duration_since(Instant::now());
++    if left.is_zero() {
++        Err(TransportError::Timeout)
++    } else {
++        Ok(left)
++    }
++}
++
++fn acquire(
++    gate: &'static BoundedGate,
++    deadline: Instant,
++) -> Result<Permit<'static>, TransportError> {
++    gate.acquire(deadline).map_err(|error| match error {
++        AcquireError::Saturated => TransportError::Saturated,
++        AcquireError::TimedOut => TransportError::Timeout,
++    })
++}
++
++fn open_body(
++    request: hyper::Request<OutboundBody>,
++    endpoint: Endpoint,
++    deadline: Instant,
++    limit: u64,
++) -> Result<(ResponseHead, OpenBody), TransportError> {
++    let stream_permit = acquire(&STREAM_GATE, deadline)?;
++    let request_permit = acquire(&OUTBOUND_GATE, deadline)?;
++    let left = remaining(deadline)?;
++    let outbound = outbound_http();
++    let response = outbound.runtime.block_on(async {
++        tokio::time::timeout(left, outbound.client.request(request))
++            .await
++            .map_err(|_| TransportError::Timeout)?
++            .map_err(|error| classify_client_error(&error, &endpoint))
++    })?;
++    let status = response.status().as_u16();
++    let headers = response_headers_to_strings(response.headers())?;
++    if let Some(length) = response.body().size_hint().exact() {
++        if length > limit {
++            return Err(TransportError::ResponseTooLarge {
++                limit_bytes: limit,
++                received_at_least: length,
++            });
++        }
++    }
++    Ok((
++        ResponseHead { status, headers },
++        OpenBody {
++            body: response.into_body(),
++            endpoint,
++            deadline,
++            limit,
++            received: 0,
++            deadline_task: None,
++            _request_permit: request_permit,
++            _stream_permit: stream_permit,
++        },
++    ))
++}
++
++impl Drop for OpenBody {
++    fn drop(&mut self) {
++        if let Some(task) = self.deadline_task.take() {
++            task.abort();
++        }
++    }
++}
++
++fn register_stream(mut body: OpenBody) -> Result<u64, TransportError> {
++    let id = NEXT_STREAM_ID
++        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
++        .map_err(|_| TransportError::Saturated)?;
++    let deadline = body.deadline;
++    let outbound = outbound_http();
++    let mut streams = STREAMS.lock().expect("outbound stream registry poisoned");
++    remaining(deadline)?;
++    // The registry lock covers insertion and expiry, including an already-due
++    // timer. Dropping the body outside that lock returns both admission permits.
++    let task = outbound.runtime.spawn(async move {
++        tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
++        let expired = STREAMS
++            .lock()
++            .expect("outbound stream registry poisoned")
++            .remove(&id);
++        drop(expired);
++    });
++    body.deadline_task = Some(task.abort_handle());
++    streams.insert(id, body);
++    Ok(id)
++}
++
++impl OpenBody {
++    fn next_chunk(&mut self) -> Result<Option<bytes::Bytes>, TransportError> {
++        use http_body_util::BodyExt;
++        let left = remaining(self.deadline)?;
++        let outbound = outbound_http();
++        outbound.runtime.block_on(async {
++            tokio::time::timeout(left, async {
++                while let Some(frame) = self.body.frame().await {
++                    let frame =
++                        frame.map_err(|error| classify_response_error(&error, &self.endpoint))?;
++                    if let Ok(bytes) = frame.into_data() {
++                        if bytes.is_empty() {
++                            continue;
++                        }
++                        self.received = self.received.saturating_add(bytes.len() as u64);
++                        if self.received > self.limit {
++                            return Err(TransportError::ResponseTooLarge {
++                                limit_bytes: self.limit,
++                                received_at_least: self.received,
++                            });
++                        }
++                        return Ok(Some(bytes));
++                    }
++                }
++                Ok(None)
++            })
++            .await
++            .map_err(|_| TransportError::Timeout)?
++        })
++    }
++}
++
++fn stream_response(
++    status: u16,
++    headers: &[(String, String)],
++    chunk: &[u8],
++    id: u64,
++    host: &RocHost,
++) -> HostHttpSendRequestResult {
++    try_http_ok(HttpResponse {
++        // SAFETY: from_slice copies the bytes into a new owned Roc list.
++        body: unsafe { RocListWith::<u8, false>::from_slice(chunk, host) },
++        headers: build_roc_headers(headers, host),
++        status,
++        stream_id: id,
++    })
++}
++
++fn stream_step(operation: u8, id: u64, host: &RocHost) -> HostHttpSendRequestResult {
++    // Remove the body before a blocking read: different streams must not hold
++    // the registry lock while waiting for network I/O.
++    let body = STREAMS
++        .lock()
++        .expect("outbound stream registry poisoned")
++        .remove(&id);
++    if operation == CLOSE_STREAM {
++        drop(body);
++        return stream_response(0, &[], &[], 0, host);
++    }
++    let Some(mut body) = body else {
++        return transport_error(TransportError::Cancelled, host);
++    };
++    match body.next_chunk() {
++        Ok(Some(chunk)) => {
++            let mut streams = STREAMS.lock().expect("outbound stream registry poisoned");
++            // A timer may see a read in progress and find no registry entry.
++            // Do not reinsert a body after that timer could have fired.
++            if remaining(body.deadline).is_err() {
++                return transport_error(TransportError::Timeout, host);
++            }
++            streams.insert(id, body);
++            drop(streams);
++            stream_response(0, &[], &chunk, id, host)
++        }
++        Ok(None) => stream_response(0, &[], &[], 0, host),
++        Err(error) => transport_error(error, host),
++    }
++}
++
+ #[no_mangle]
+-pub extern "C" fn hosted_http_send_request(
++pub extern "C" fn hosted_http_exchange_v2(
+     args: HostHttpSendRequestArgs,
+ ) -> HostHttpSendRequestResult {
+     let roc_host = roc_host();
+@@ -591,7 +794,12 @@ pub extern "C" fn hosted_http_send_request(
+ 
+     // Build the hyper request from borrowed args, then release the owned Roc
+     // values after the request has copied everything it needs.
+-    let request_result = build_hyper_request(&args);
++    let operation = args.operation;
++    let stream_id = args.stream_id;
++    let request_result = match operation {
++        0 | OPEN_STREAM => Some(build_hyper_request(&args)),
++        _ => None,
++    };
+     unsafe { args.body.decref(roc_host) };
+     for header in args.headers.as_slice() {
+         unsafe { header.decref(roc_host) };
+@@ -601,14 +809,28 @@ pub extern "C" fn hosted_http_send_request(
+     unsafe { args.uri.decref(roc_host) };
+ 
+     let request = match request_result {
+-        Ok(request) => request,
+-        Err(error) => return invalid_request_error(&error.detail, roc_host),
++        Some(Ok(request)) => request,
++        Some(Err(error)) => return invalid_request_error(&error.detail, roc_host),
++        None if operation == READ_STREAM || operation == CLOSE_STREAM => {
++            return stream_step(operation, stream_id, roc_host);
++        }
++        None => return invalid_request_error("unknown outbound HTTP operation", roc_host),
+     };
+     let endpoint = match endpoint_for_request(&request) {
+         Ok(endpoint) => endpoint,
+         Err(error) => return invalid_request_error(&error.detail, roc_host),
+     };
+ 
++    if operation == OPEN_STREAM {
++        return match open_body(request, endpoint, deadline, max_response_bytes) {
++            Ok((head, body)) => match register_stream(body) {
++                Ok(id) => stream_response(head.status, &head.headers, &[], id, roc_host),
++                Err(error) => transport_error(error, roc_host),
++            },
++            Err(error) => transport_error(error, roc_host),
++        };
++    }
++
+     let _permit = match OUTBOUND_GATE.acquire(deadline) {
+         Ok(permit) => permit,
+         Err(AcquireError::Saturated) => {
+@@ -642,6 +864,152 @@ pub extern "C" fn hosted_http_send_request(
+ 
+ #[cfg(test)]
+ mod tests {
++    // Each case uses a loopback server and ordinary response data.
++    fn stream_fixture(
++        response_bytes: &'static [u8],
++        limit: u64,
++    ) -> (
++        Result<(ResponseHead, OpenBody), TransportError>,
++        std::thread::JoinHandle<()>,
++    ) {
++        use std::io::{Read, Write};
++        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
++        let address = listener.local_addr().unwrap();
++        let server = std::thread::spawn(move || {
++            let (mut socket, _) = listener.accept().unwrap();
++            socket
++                .set_read_timeout(Some(Duration::from_secs(5)))
++                .unwrap();
++            let mut request = Vec::new();
++            let mut byte = [0];
++            while !request.ends_with(b"\r\n\r\n") {
++                socket.read_exact(&mut byte).unwrap();
++                request.push(byte[0]);
++            }
++            let _ = socket.write_all(response_bytes);
++        });
++        let request = hyper::Request::builder()
++            .uri(format!("http://{address}/fixture"))
++            .body(http_body_util::Full::new(bytes::Bytes::new()))
++            .unwrap();
++        let endpoint = endpoint_for_request(&request).unwrap();
++        (
++            open_body(
++                request,
++                endpoint,
++                Instant::now() + Duration::from_secs(5),
++                limit,
++            ),
++            server,
++        )
++    }
++
++    #[test]
++    fn stream_validates_declared_size_before_delivering_the_head() {
++        let (result, server) =
++            stream_fixture(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nhello!", 5);
++        assert!(matches!(
++            result,
++            Err(TransportError::ResponseTooLarge { limit_bytes: 5, .. })
++        ));
++        server.join().unwrap();
++    }
++
++    #[test]
++    fn stream_keeps_one_body_budget_across_reads() {
++        let (result, server) = stream_fixture(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\none\r\n3\r\ntwo\r\n0\r\n\r\n", 5);
++        let (_, mut stream) = result.unwrap();
++        let mut delivered = Vec::new();
++        loop {
++            match stream.next_chunk() {
++                Ok(Some(bytes)) => delivered.extend_from_slice(&bytes),
++                Err(TransportError::ResponseTooLarge { limit_bytes: 5, .. }) => break,
++                other => panic!("expected the total byte cap, got {other:?}"),
++            }
++        }
++        assert!(b"onetwo".starts_with(&delivered) && delivered.len() <= 5);
++        server.join().unwrap();
++    }
++
++    #[test]
++    fn stream_does_not_start_a_new_deadline_for_each_read() {
++        let (result, server) =
++            stream_fixture(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\none", 5);
++        let (_, mut stream) = result.unwrap();
++        stream.deadline = Instant::now();
++        assert!(matches!(stream.next_chunk(), Err(TransportError::Timeout)));
++        server.join().unwrap();
++    }
++
++    #[test]
++    fn stream_reports_an_interrupted_body_as_an_error() {
++        let (result, server) =
++            stream_fixture(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\none", 6);
++        let (_, mut stream) = result.unwrap();
++        loop {
++            match stream.next_chunk() {
++                Ok(Some(_)) => {}
++                Err(_) => break,
++                Ok(None) => panic!("an interrupted body must not look like EOF"),
++            }
++        }
++        server.join().unwrap();
++    }
++
++    #[test]
++    fn stream_expires_while_parked_between_callbacks() {
++        let (result, server) =
++            stream_fixture(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\none", 3);
++        let (_, mut body) = result.unwrap();
++        body.deadline = Instant::now() + Duration::from_millis(80);
++        let id = register_stream(body).unwrap();
++        let wait_until = Instant::now() + Duration::from_secs(3);
++        while STREAMS.lock().unwrap().contains_key(&id) {
++            assert!(Instant::now() < wait_until, "parked stream did not expire");
++            std::thread::sleep(Duration::from_millis(5));
++        }
++        server.join().unwrap();
++    }
++
++    #[test]
++    fn streaming_body_delivers_a_chunk_before_the_server_finishes() {
++        use std::io::{Read, Write};
++        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
++        let address = listener.local_addr().unwrap();
++        let (next, signal) = std::sync::mpsc::channel();
++        let server = std::thread::spawn(move || {
++            let (mut socket, _) = listener.accept().unwrap();
++            socket
++                .set_read_timeout(Some(Duration::from_secs(5)))
++                .unwrap();
++            let mut request = Vec::new();
++            let mut byte = [0];
++            while !request.ends_with(b"\r\n\r\n") {
++                socket.read_exact(&mut byte).unwrap();
++                request.push(byte[0]);
++            }
++            socket
++                .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\none\r\n")
++                .unwrap();
++            signal.recv_timeout(Duration::from_secs(5)).unwrap();
++            socket.write_all(b"3\r\ntwo\r\n0\r\n\r\n").unwrap();
++        });
++        let uri = format!("http://{address}/sse");
++        let req = hyper::Request::builder()
++            .uri(uri)
++            .body(http_body_util::Full::new(bytes::Bytes::new()))
++            .unwrap();
++        let endpoint = endpoint_for_request(&req).unwrap();
++        let (head, mut stream) =
++            open_body(req, endpoint, Instant::now() + Duration::from_secs(5), 6).unwrap();
++        assert_eq!(head.status, 200);
++        assert_eq!(stream.next_chunk().unwrap().unwrap(), &b"one"[..]);
++        next.send(()).unwrap();
++        assert_eq!(stream.next_chunk().unwrap().unwrap(), &b"two"[..]);
++        assert!(stream.next_chunk().unwrap().is_none());
++        server.join().unwrap();
++    }
++
+     use super::*;
+     use std::io::{Read, Write};
+     use std::sync::atomic::{AtomicUsize, Ordering};

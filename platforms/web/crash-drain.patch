@@ -1,0 +1,114 @@
+Rook patch against basic-webserver 4536fe566ad2649b7e1245ed8326af36668eb57d
+(pinned by upstream.lock).
+Route Roc crashes through Rook's drain controller because Roc frames cannot unwind.
+
+diff --git a/src/abi/mod.rs b/src/abi/mod.rs
+index 168e8ed..fe99960 100644
+--- a/src/abi/mod.rs
++++ b/src/abi/mod.rs
+@@ -293,7 +293,10 @@ pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
+ 
+ #[no_mangle]
+ pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
+-    DefaultHandlers::roc_crashed(roc_host_ptr(), bytes, len);
++    // SAFETY: The Roc ABI supplies a non-null byte pointer valid for `len` bytes
++    // throughout this callback; the message slice does not outlive the callback.
++    let message = unsafe { core::slice::from_raw_parts(bytes, len) };
++    crate::crash::crashed(&String::from_utf8_lossy(message));
+ }
+ 
+ #[cfg(target_pointer_width = "32")]
+diff --git a/src/http_server.rs b/src/http_server.rs
+index 8e4d7ee..c73e715 100644
+--- a/src/http_server.rs
++++ b/src/http_server.rs
+@@ -576,10 +576,30 @@ fn execute_roc_job(
+                 roc_context,
+                 accepted_encodings,
+                 response_semantics,
+-                active_request: _active_request,
++                active_request,
+                 telemetry,
+                 completion,
+             } = job;
++            // A Roc call that crashes does not return here. Thus, the crash ends
++            // the request: it expires the body, releases the request for the
++            // drain, and sends 500 to the client.
++            let completion = Arc::new(std::sync::Mutex::new(Some(completion)));
++            let crash_completion = Arc::clone(&completion);
++            let crash_body = body_handle.clone();
++            let calling = crate::crash::calling(
++                parts.method.to_string(),
++                move || {
++                    crash_body.expire();
++                    drop(active_request);
++                    if let Some(completion) = crash_completion
++                        .lock()
++                        .ok()
++                        .and_then(|mut slot| slot.take())
++                    {
++                        let _ = completion.send(Err(RocExecutionError::Panic));
++                    }
++                },
++            );
+             let handled = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                 let roc_request = request_to_roc(
+                     parts,
+@@ -600,10 +620,13 @@ fn execute_roc_job(
+                 result
+             }))
+             .map_err(|_| RocExecutionError::Panic);
++            drop(calling);
+             body_handle.expire();
+             drop(active_handler);
+             retirement.retire();
+-            let _ = completion.send(handled);
++            if let Some(completion) = completion.lock().ok().and_then(|mut slot| slot.take()) {
++                let _ = completion.send(handled);
++            }
+         }
+         RocJob::Sse(job) => {
+             if !job.completion.start_running(was_queued) {
+@@ -613,13 +636,19 @@ fn execute_roc_job(
+             let SseRocJob {
+                 source,
+                 wake_generation,
+-                active_request: _active_request,
++                active_request,
+                 completion,
+             } = job;
++            let crash_completion = Arc::clone(&completion);
++            let calling = crate::crash::calling("an SSE stream".to_owned(), move || {
++                drop(active_request);
++                crash_completion.complete(Err(RocExecutionError::Panic));
++            });
+             let started = Instant::now();
+             let step =
+                 std::panic::catch_unwind(AssertUnwindSafe(|| source.advance(wake_generation)))
+                     .map_err(|_| RocExecutionError::Panic);
++            drop(calling);
+             active_handler.record_duration(started.elapsed());
+             drop(active_handler);
+             retirement.retire();
+@@ -749,6 +778,7 @@ where
+     };
+     let roc_context = Arc::new(RocContext::new(raw_context));
+     let shutdown = ShutdownController::new();
++    crate::crash::install(shutdown.clone());
+     let brotli_workers = std::thread::available_parallelism()
+         .map(usize::from)
+         .unwrap_or(1)
+@@ -803,6 +833,13 @@ where
+             ShutdownReason::RuntimeFailed(format!("failed to initialize Tokio runtime: {error}"))
+         }
+     };
++    if crate::crash::happened() {
++        // The thread that crashed is parked in a Roc call. It cannot join, and
++        // the Roc context is not safe to use.
++        telemetry.shutdown();
++        eprintln!("Server drained after a Roc crash; exiting");
++        std::process::exit(1);
++    }
+     roc_executor.shutdown();
+     telemetry.shutdown();
+ 

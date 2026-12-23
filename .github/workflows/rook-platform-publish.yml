@@ -1,0 +1,88 @@
+name: Publish Rook platform
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Rook platform package push or dispatch run
+        required: true
+        type: string
+permissions: {}
+jobs:
+  verify:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      source: ${{ steps.verify.outputs.source }}
+      digest: ${{ steps.verify.outputs.digest }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Verify source run and its inclusion in the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > "$RUNNER_TEMP/run.json"
+          SHA=$(jq -er --arg repo "$GH_REPO" '
+            select(.conclusion == "success" and .path == ".github/workflows/rook-platform-package.yml")
+            | select(.head_repository.full_name == $repo and (.event == "push" or .event == "workflow_dispatch"))
+            | .head_sha' "$RUNNER_TEMP/run.json")
+          comparison=$(gh api "repos/$GH_REPO/compare/$SHA...$DEFAULT_BRANCH" --jq '.status')
+          [[ "$comparison" == ahead || "$comparison" == identical ]]
+          echo "SOURCE_SHA=$SHA" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          name: rook-web
+          path: bundle
+      - name: Verify provenance and bind every release asset to this run
+        id: verify
+        working-directory: bundle
+        run: |
+          jq -e --arg sha "$SOURCE_SHA" --arg run "$RUN_ID" '
+            .rocky_commit == $sha and .github_run_id == $run and .targets == ["x64musl", "arm64mac"] and .roc == "0.1.0"' build.json
+          bundles=(*.tar.zst)
+          [[ ${#bundles[@]} == 1 && ${bundles[0]} =~ ^[1-9A-HJ-NP-Za-km-z]+\.tar\.zst$ ]]
+          sha256sum "${bundles[0]}" | diff - SHA256SUMS
+          digest=$(sha256sum "${bundles[0]}" build.json Cargo.lock SHA256SUMS | sha256sum | cut -d" " -f1)
+          echo "source=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          name: rook-web
+          path: bundle
+      - name: Publish only the exact files the read-only job verified
+        working-directory: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ needs.verify.outputs.source }}
+          EXPECTED: ${{ needs.verify.outputs.digest }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          bundles=(*.tar.zst)
+          [[ ${#bundles[@]} == 1 && ${bundles[0]} =~ ^[1-9A-HJ-NP-Za-km-z]+\.tar\.zst$ ]]
+          digest=$(sha256sum "${bundles[0]}" build.json Cargo.lock SHA256SUMS | sha256sum | cut -d" " -f1)
+          test "$digest" = "$EXPECTED"
+          tag="rook-web-0.1-${SOURCE_SHA:0:7}"
+          notes="Rook web platform for Roc 0.1.0, for Linux x86-64 (musl) and macOS on Apple silicon. Verify the archive with SHA256SUMS before unpacking. The native dependencies and build provenance are supplied alongside the archive. The standalone Roc consumer passed its native password and verified PostgreSQL TLS checks on both systems in https://github.com/$GH_REPO/actions/runs/$RUN_ID."
+          gh release create "$tag" "${bundles[0]}" Cargo.lock build.json SHA256SUMS \
+            --target "$SOURCE_SHA" --title "Rook web for Roc 0.1 · Linux x86-64 and macOS Apple silicon" --notes "$notes" --latest=false

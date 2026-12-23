@@ -1,0 +1,228 @@
+{
+  "date_utc": "2026-12-01",
+  "source_commit": "3235ccedd5eca12cd88bc39ee84fd9c4a1a3c183",
+  "scope": "Single-machine development baseline. HTTP and build numbers are for the native programs. The public-facing manual is a static export. Integration sample counts are small.",
+  "http": {
+    "environment": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "compiler": "Roc compiler version 0.1.0",
+    "profile": "speed",
+    "workload": "One loopback HTTP/1.1 connection, sequential, identity encoding. Warmup excluded; DB fixtures start empty.",
+    "binary_bytes": {
+      "manual": 6195248,
+      "counter": 6519784
+    },
+    "docs_get": {
+      "n": 500,
+      "elapsed_s": 0.2968,
+      "requests_per_s": 1684.4,
+      "p50_ms": 0.355,
+      "p95_ms": 1.941,
+      "p99_ms": 2.759
+    },
+    "page_bytes": {
+      "index.html": {
+        "raw": 4383,
+        "gzip_9": 1660
+      },
+      "manual.css": {
+        "raw": 13798,
+        "gzip_9": 4087
+      },
+      "manual.js": {
+        "raw": 6914,
+        "gzip_9": 2301
+      }
+    },
+    "sqlite": {
+      "write_and_checkpoint": {
+        "n": 500,
+        "elapsed_s": 0.4315,
+        "requests_per_s": 1158.7,
+        "p50_ms": 0.574,
+        "p95_ms": 2.272,
+        "p99_ms": 4.714
+      },
+      "replay": {
+        "n": 500,
+        "elapsed_s": 0.4798,
+        "requests_per_s": 1042.2,
+        "p50_ms": 0.555,
+        "p95_ms": 2.317,
+        "p99_ms": 4.973
+      },
+      "read": {
+        "n": 500,
+        "elapsed_s": 0.2323,
+        "requests_per_s": 2152.4,
+        "p50_ms": 0.307,
+        "p95_ms": 1.257,
+        "p99_ms": 2.279
+      }
+    },
+    "postgres_server": "16.16",
+    "postgres": {
+      "write_and_checkpoint": {
+        "n": 500,
+        "elapsed_s": 10.8532,
+        "requests_per_s": 46.1,
+        "p50_ms": 17.445,
+        "p95_ms": 37.89,
+        "p99_ms": 65.902
+      },
+      "replay": {
+        "n": 500,
+        "elapsed_s": 9.6234,
+        "requests_per_s": 52.0,
+        "p50_ms": 16.765,
+        "p95_ms": 31.495,
+        "p99_ms": 45.668
+      },
+      "read": {
+        "n": 500,
+        "elapsed_s": 11.7255,
+        "requests_per_s": 42.6,
+        "p50_ms": 21.434,
+        "p95_ms": 37.755,
+        "p99_ms": 68.147
+      }
+    }
+  },
+  "build": {
+    "environment": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "compiler": "Roc 0.1.0",
+    "method": "One speed build per app, two jobs, Roc cache disabled, OS file cache retained. Readiness polled every 2 ms. RSS sampled after TCP accept.",
+    "apps": {
+      "minimal": {
+        "build_seconds": 2.584,
+        "peak_compiler_rss_bytes": 257007616,
+        "binary_bytes": 6042680,
+        "launch_to_ready_ms": 4.547,
+        "ready_rss_bytes": 4661248
+      },
+      "manual": {
+        "build_seconds": 5.84,
+        "peak_compiler_rss_bytes": 301375488,
+        "binary_bytes": 6195248,
+        "launch_to_ready_ms": 9.338,
+        "ready_rss_bytes": 4841472
+      },
+      "counter": {
+        "build_seconds": 12.976,
+        "peak_compiler_rss_bytes": 382812160,
+        "binary_bytes": 6519784,
+        "launch_to_ready_ms": 11.752,
+        "ready_rss_bytes": 6807552
+      },
+      "temporal": {
+        "build_seconds": 14.032,
+        "peak_compiler_rss_bytes": 420913152,
+        "binary_bytes": 8186216
+      },
+      "dbos": {
+        "build_seconds": 2.872,
+        "peak_compiler_rss_bytes": 271941632,
+        "binary_bytes": 6174912
+      }
+    }
+  },
+  "temporal": {
+    "cli": "1.10.1",
+    "server": "1.32.2",
+    "grpcurl": "1.9.4",
+    "reflection": {
+      "environment": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "workflow_runs": 5,
+      "cached_descriptor": false,
+      "history_events_per_run": 19,
+      "includes": "Fresh Roc process, loopback IPC and Temporal. Worker calls include two grpcurl processes.",
+      "action_ms": {
+        "start": {
+          "n": 10,
+          "p50": 12.55,
+          "p95": 41.09
+        },
+        "work": {
+          "n": 20,
+          "p50": 146.82,
+          "p95": 246.81
+        },
+        "describe": {
+          "n": 10,
+          "p50": 8.4,
+          "p95": 22.95
+        },
+        "signal": {
+          "n": 10,
+          "p50": 10.39,
+          "p95": 16.93
+        },
+        "activity": {
+          "n": 5,
+          "p50": 155.61,
+          "p95": 159.32
+        }
+      }
+    },
+    "cached_descriptor": {
+      "environment": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "workflow_runs": 5,
+      "cached_descriptor": true,
+      "history_events_per_run": 19,
+      "includes": "Fresh Roc process, loopback IPC and Temporal. Worker calls include two grpcurl processes.",
+      "action_ms": {
+        "start": {
+          "n": 10,
+          "p50": 9.58,
+          "p95": 28.46
+        },
+        "work": {
+          "n": 20,
+          "p50": 152.04,
+          "p95": 238.74
+        },
+        "describe": {
+          "n": 10,
+          "p50": 9.94,
+          "p95": 46.8
+        },
+        "signal": {
+          "n": 10,
+          "p50": 10.86,
+          "p95": 84.11
+        },
+        "activity": {
+          "n": 5,
+          "p50": 164.94,
+          "p95": 303.86
+        }
+      }
+    }
+  },
+  "dbos": {
+    "sdk": "Python 3.7.0",
+    "postgres": "16.16",
+    "workload": "Fresh Roc process, enqueue + send with repeated IDs on loopback",
+    "client": {
+      "separate": {
+        "n": 25,
+        "p50_ms": 49.941,
+        "p95_ms": 78.18,
+        "p99_ms": 89.935
+      },
+      "batched": {
+        "n": 25,
+        "p50_ms": 28.273,
+        "p95_ms": 48.925,
+        "p99_ms": 59.719
+      }
+    }
+  },
+  "commands": [
+    "ROOK_BENCH_N=500 mise run bench-all",
+    "mise run bench-build",
+    "ROOK_TEMPORAL_SAMPLES=5 ROOK_TEMPORAL_REFLECT_EACH_CALL=1 mise run test-temporal",
+    "ROOK_TEMPORAL_SAMPLES=5 mise run test-temporal",
+    "ROOK_DBOS_PROBE_RUNS=25 mise run test-dbos"
+  ]
+}

@@ -2,7 +2,7 @@
 # `zig build kit`: pack what an app outside this repository needs, once per
 # system, from the committed files and the `rook` built for that system in
 # OUTPUT/SYSTEM/rook. Each archive unpacks to rook-VERSION/, and SHA256SUMS
-# names them all.
+# names them all. libraries/rook-worker compiles against platforms/ and scripts/roc.
 set -eu
 cd "$(dirname "$0")/.."
 output=$1
@@ -15,7 +15,9 @@ for system in linux-x86_64 macos-arm64; do
 		--prefix="rook-$version/bin/" --add-file="$output/$system/rook" \
 		--prefix="rook-$version/" HEAD \
 		.roc-version LICENSE README.md docs/releases.md docs/roc-bugs.md \
-		libraries platforms/web/package.json toolchain.json tools/README.md tools/templates |
+		libraries toolchain.json tools/README.md tools/templates \
+		platforms/common platforms/web/dbos/linear platforms/web/dbos/replay.rs \
+		platforms/web/package.json scripts/roc |
 		gzip -n >"$archive"
 done
 cd "$output"

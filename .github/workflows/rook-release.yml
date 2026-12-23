@@ -1,0 +1,97 @@
+name: Release Rook
+# Packs the kit of the default branch (`zig build kit`), uses it for an app
+# outside the repository on each system, then publishes the web platform the
+# sources pin, if its release is missing, and the Rook release of the version
+# in build.zig.zon with the notes in docs/changes. With `publish` off it stops
+# after the tests.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release when the tests pass
+        type: boolean
+        default: true
+permissions: {}
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check the pinned platform archive
+        run: |
+          asset=$(jq -er .asset platforms/web/package.json)
+          echo "$(jq -er .sha256 platforms/web/package.json)  platforms/web/dist/$asset" | sha256sum -c -
+      - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
+        with:
+          version: 0.17.0
+      - name: Pack the libraries and the rook command for each system
+        run: zig build kit
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rook-kit
+          path: |
+            zig-out/kit/*.tar.gz
+            zig-out/kit/SHA256SUMS
+          if-no-files-found: error
+  app:
+    name: app (${{ matrix.os }})
+    needs: kit
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rook-kit
+          path: kit
+      - name: Create, build and serve an app outside the repository
+        run: ROOK_KIT_PLATFORM="$(ls "$PWD"/platforms/web/dist/*.tar.zst)" scripts/test-kit kit
+  publish:
+    if: inputs.publish && github.ref_name == github.event.repository.default_branch
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rook-kit
+          path: kit
+      - name: Publish the pinned web platform if its release is missing
+        run: |
+          tag=$(jq -er .tag platforms/web/package.json)
+          asset=$(jq -er .asset platforms/web/package.json)
+          sha256=$(jq -er .sha256 platforms/web/package.json)
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          source=$(git rev-parse --verify "${tag##*-}^{commit}")
+          echo "$sha256  $asset" > SHA256SUMS
+          gh release create "$tag" "platforms/web/dist/$asset" SHA256SUMS --target "$source" --latest=false \
+            --title "Rook web for Roc 0.1 · Linux x86-64 and macOS Apple silicon" \
+            --notes "The native web platform Rook's apps and libraries name. \`roc build\` downloads it, so you don't need to. Built from $source with \`zig build web/package\`."
+      - name: Publish Rook
+        run: |
+          version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
+          (cd kit && sha256sum -c SHA256SUMS)
+          gh release create "v$version" kit/*.tar.gz kit/SHA256SUMS --target "$GITHUB_SHA" --latest \
+            --title "Rook $version" --notes-file "docs/changes/$version.md"

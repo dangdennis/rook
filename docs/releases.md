@@ -12,7 +12,8 @@ release.
   The minor number goes up for a release with new features or breaking changes,
   and the patch number for one with fixes only.
 - A release holds `rook-VERSION-SYSTEM.tar.gz` for each system: the libraries and
-  the `rook` command, for an app in its own repository. `zig build kit` packs them.
+  the `rook` command, for an app in its own repository. `zig build kit` packs them, and
+  the "Release Rook" workflow tests and publishes them with the notes in `docs/changes/`.
 - The native web platform is built apart from the libraries. Its archives are
   tagged `rook-web-0.1-COMMIT`, and each Rook release pins one by its SHA-256.
 - Migrations already applied to a database keep working. Rook compares their

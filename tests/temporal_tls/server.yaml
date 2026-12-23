@@ -1,0 +1,49 @@
+log:
+  stdout: true
+  level: warn
+persistence:
+  defaultStore: sqlite
+  visibilityStore: sqlite
+  numHistoryShards: 1
+  datastores:
+    sqlite:
+      sql:
+        pluginName: sqlite
+        connectAddr: localhost
+        connectProtocol: tcp
+        databaseName: /tmp/approvals.sqlite
+        connectAttributes:
+          setup: "true"
+          journal_mode: wal
+global:
+  membership:
+    broadcastAddress: 127.0.0.1
+    maxJoinDuration: 30s
+  tls:
+    frontend:
+      server:
+        certFile: /tls/server.pem
+        keyFile: /tls/server.key
+      client:
+        serverName: temporal
+        rootCaFiles: [/tls/ca.pem]
+services:
+  frontend:
+    rpc:
+      grpcPort: 7233
+      membershipPort: 6933
+      bindOnIP: 0.0.0.0
+  history:
+    rpc: {grpcPort: 7234, membershipPort: 6934, bindOnLocalHost: true}
+  matching:
+    rpc: {grpcPort: 7235, membershipPort: 6935, bindOnLocalHost: true}
+  worker:
+    rpc: {grpcPort: 7239, membershipPort: 6939, bindOnLocalHost: true}
+clusterMetadata:
+  masterClusterName: active
+  currentClusterName: active
+  failoverVersionIncrement: 10
+  clusterInformation:
+    active: {enabled: true, initialFailoverVersion: 1, rpcName: frontend, rpcAddress: "temporal:7233"}
+publicClient:
+  hostPort: temporal:7233

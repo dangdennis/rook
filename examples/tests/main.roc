@@ -1,0 +1,32 @@
+app [main!] {
+	http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst",
+	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	roc: "0.1.0",
+}
+
+## The todo example over real HTTP, and Rook's request benchmark against a
+## server with no framework. `zig build examples/smoke` and
+## `zig build examples/bench` build what each needs, then run this app from
+## examples/.
+
+import pf.OsStr
+import pf.Stderr
+import Bench
+import Smoke
+
+usage = "usage: http-tests smoke | bench [--rounds N] [--seconds N] [--connections N]"
+
+main! = |args| {
+	result = match args.map(OsStr.display) {
+		["smoke"] => Smoke.run!()
+		["bench", .. as options] => Bench.run!(options)
+		_ => Err(usage)
+	}
+	match result {
+		Ok({}) => Ok({})
+		Err(message) => {
+			_ = Stderr.line!(message)
+			Err(Exit(1.I32))
+		}
+	}
+}

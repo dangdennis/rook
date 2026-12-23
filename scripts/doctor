@@ -1,0 +1,86 @@
+#!/bin/sh
+# `mise run doctor`: each tool this repository uses, the version found, the
+# version wanted, and the command that fixes it. Fails when something
+# `mise run check` needs is missing or wrong; the platform, orders example and agent
+# tools are only needed for those areas, so they are listed but never fail it.
+#
+# (`rook doctor` is different: it checks a Rook app, not this machine.)
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+failed=0
+
+# The first version number in standard input.
+version_in() {
+	grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1
+}
+
+# row AREA TOOL FOUND WANTED FIX: print one line; FOUND is empty when missing.
+row() {
+	if [ -z "$3" ]; then
+		status="missing: $5"
+	elif [ -n "$4" ] && [ "$3" != "$4" ]; then
+		status="wrong version: $5"
+	else
+		status=ok
+	fi
+	if [ "$status" != ok ] && [ "$1" = check ]; then failed=1; fi
+	printf '%-9s %-14s %-12s %-12s %s\n' "$1" "$2" "${3:--}" "${4:--}" "$status"
+}
+
+# found COMMAND [ARGS...]: the version COMMAND prints, or nothing.
+found() {
+	command -v "$1" >/dev/null 2>&1 || return 0
+	"$@" 2>&1 | version_in
+}
+
+wanted() {
+	mise config get "tools.$1" 2>/dev/null
+}
+
+printf '%-9s %-14s %-12s %-12s %s\n' AREA TOOL FOUND WANTED STATUS
+row check mise "$(found mise --version)" "" "install mise: https://mise.jdx.dev/getting-started.html"
+row check zig "$(found zig version)" "$(wanted zig)" "mise run setup"
+
+row check curl "$(found curl --version)" "" "install curl"
+
+roc=""
+if [ -x .tools/roc/roc ]; then roc=$(.tools/roc/roc version 2>&1 | version_in); fi
+row check roc "$roc" "$(cat .roc-version)" "mise run setup"
+
+# Every package the sources name, by the hash its URL ends in.
+needed=0
+missing=0
+for hash in $(grep -rhoE --include='*.roc' --exclude-dir=node_modules --exclude-dir=target \
+	'https://[^" ]+/[A-Za-z0-9]+\.tar\.zst' benchmarks docs examples libraries platforms site tests tools $(ls -d apps 2>/dev/null) |
+	sed -E 's|.*/([A-Za-z0-9]+)\.tar\.zst$|\1|' | sort -u); do
+	needed=$((needed + 1))
+	[ -f ".cache/roc/packages/$hash/main.roc" ] || missing=$((missing + 1))
+done
+packages=""
+if [ "$missing" -eq 0 ]; then packages="$needed cached"; fi
+row check "roc packages" "$packages" "" "mise run setup ($missing of $needed not cached)"
+
+tools=""
+if [ -x zig-out/bin/rocky ] && [ -x zig-out/bin/rook ]; then tools=built; fi
+row check "rocky, rook" "$tools" "" "mise run setup"
+
+row platform rust "$(found rustc --version)" "$(wanted rust)" "mise run setup:platform"
+row platform protoc "$(found protoc --version)" "$(wanted protoc)" "mise run setup:platform"
+row platform postgres "$(found pg_ctl --version)" "$(wanted postgres)" "mise run setup:platform"
+row platform temporal "$(found temporal --version)" "$(wanted temporal)" "mise run setup:platform"
+
+row orders node "$(found node --version)" "$(wanted node)" "mise install node"
+
+row agents entire "$(found entire version)" "$(mise config get 'tools."github:entireio/cli".version' 2>/dev/null)" "mise install github:entireio/cli"
+
+if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then
+	echo
+	echo "Downloads go through the proxy in HTTPS_PROXY. Setup's downloads use mise and curl, which honor it;"
+	echo "set SSL_CERT_FILE and CURL_CA_BUNDLE if the proxy has its own certificate authority."
+fi
+if [ "$failed" -ne 0 ]; then
+	echo
+	echo "Something \`mise run check\` needs is missing or wrong: run the fix shown."
+fi
+exit "$failed"

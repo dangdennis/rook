@@ -1,0 +1,249 @@
+Return inline results directly. Only pooled calls need a reply sender.
+
+--- a/src/http_server.rs
++++ b/src/http_server.rs
+@@ -488,7 +488,10 @@
+ }
+
+ enum RocJob {
+-    Ordinary(OrdinaryRocJob),
++    Ordinary(
++        OrdinaryRocJob,
++        oneshot::Sender<Result<RocOutcome, RocExecutionError>>,
++    ),
+     Sse(SseRocJob),
+ }
+
+@@ -504,7 +507,6 @@
+     active_request: Arc<ActiveRequest>,
+     telemetry: crate::telemetry::RequestTelemetry,
+     route: crate::inline::Route,
+-    completion: oneshot::Sender<Result<RocOutcome, RocExecutionError>>,
+ }
+
+ struct SseRocJob {
+@@ -557,82 +559,87 @@
+     CompletionLost,
+ }
+
++// A Roc crash parks the calling thread. Release the request in either
++// dispatch mode. Only a pooled call has a separate task awaiting a reply.
++fn execute_ordinary(
++    job: OrdinaryRocJob,
++    admission: RocJobAdmission,
++    retirement: crate::roc_executor::JobRetirement<RocScheduledJob>,
++    on_crash: impl FnOnce() + 'static,
++) -> Result<RocOutcome, RocExecutionError> {
++    let (active_handler, queue_wait) = admission.promote();
++    let OrdinaryRocJob {
++        parts,
++        metadata,
++        body_handle,
++        body_limit,
++        declared_length,
++        roc_context,
++        accepted_encodings,
++        response_semantics,
++        active_request,
++        telemetry,
++        route,
++    } = job;
++    let crash_body = body_handle.clone();
++    let calling = crate::crash::calling(parts.method.to_string(), move || {
++        crash_body.expire();
++        // The dispatch frame that also holds this request may never
++        // return: it does not when the handler ran inline.
++        active_request.release();
++        on_crash();
++    });
++    let handled = std::panic::catch_unwind(AssertUnwindSafe(|| {
++        let roc_request = request_to_roc(
++            parts,
++            metadata,
++            body_handle.retain_for_roc(),
++            body_limit,
++            declared_length,
++        );
++        let request_context = roc_context.retain_for_request();
++        let ((result, handler_duration), cost) = crate::inline::measure(|| {
++            call_roc(
++                roc_request,
++                request_context,
++                accepted_encodings,
++                &response_semantics,
++            )
++        });
++        route.record(cost);
++        active_handler.record_duration(handler_duration);
++        telemetry.record_handler(queue_wait, handler_duration);
++        result
++    }))
++    .map_err(|_| RocExecutionError::Panic);
++    drop(calling);
++    body_handle.expire();
++    drop(active_handler);
++    retirement.retire();
++
++    handled
++}
++
+ fn execute_roc_job(
+     scheduled: RocScheduledJob,
+     retirement: crate::roc_executor::JobRetirement<RocScheduledJob>,
+ ) {
+     let was_queued = scheduled.admission.is_queued();
+     match scheduled.job {
+-        RocJob::Ordinary(job) => {
+-            if was_queued && job.completion.is_closed() {
++        RocJob::Ordinary(job, completion) => {
++            if was_queued && completion.is_closed() {
+                 return;
+             }
+-            let (active_handler, queue_wait) = scheduled.admission.promote();
+-            let OrdinaryRocJob {
+-                parts,
+-                metadata,
+-                body_handle,
+-                body_limit,
+-                declared_length,
+-                roc_context,
+-                accepted_encodings,
+-                response_semantics,
+-                active_request,
+-                telemetry,
+-                route,
+-                completion,
+-            } = job;
+-            // A Roc call that crashes does not return here. Thus, the crash ends
+-            // the request: it expires the body, releases the request for the
+-            // drain, and sends 500 to the client.
+-            let completion = Arc::new(std::sync::Mutex::new(Some(completion)));
+-            let crash_completion = Arc::clone(&completion);
+-            let crash_body = body_handle.clone();
+-            let calling = crate::crash::calling(
+-                parts.method.to_string(),
+-                move || {
+-                    crash_body.expire();
+-                    // The dispatch frame that also holds this request may never
+-                    // return: it does not when the handler ran inline.
+-                    active_request.release();
+-                    if let Some(completion) = crash_completion
+-                        .lock()
+-                        .ok()
+-                        .and_then(|mut slot| slot.take())
+-                    {
+-                        let _ = completion.send(Err(RocExecutionError::Panic));
+-                    }
+-                },
+-            );
+-            let handled = std::panic::catch_unwind(AssertUnwindSafe(|| {
+-                let roc_request = request_to_roc(
+-                    parts,
+-                    metadata,
+-                    body_handle.retain_for_roc(),
+-                    body_limit,
+-                    declared_length,
+-                );
+-                let request_context = roc_context.retain_for_request();
+-                let ((result, handler_duration), cost) = crate::inline::measure(|| {
+-                    call_roc(
+-                        roc_request,
+-                        request_context,
+-                        accepted_encodings,
+-                        &response_semantics,
+-                    )
+-                });
+-                route.record(cost);
+-                active_handler.record_duration(handler_duration);
+-                telemetry.record_handler(queue_wait, handler_duration);
+-                result
+-            }))
+-            .map_err(|_| RocExecutionError::Panic);
+-            drop(calling);
+-            body_handle.expire();
+-            drop(active_handler);
+-            retirement.retire();
+-            if let Some(completion) = completion.lock().ok().and_then(|mut slot| slot.take()) {
+-                let _ = completion.send(handled);
++            // The crash callback runs on this same worker and never returns.
++            let reply = std::rc::Rc::new(std::cell::Cell::new(Some(completion)));
++            let failure = reply.clone();
++            let handled = execute_ordinary(job, scheduled.admission, retirement, move || {
++                if let Some(tx) = failure.take() {
++                    let _ = tx.send(Err(RocExecutionError::Panic));
++                }
++            });
++            if let Some(tx) = reply.take() {
++                let _ = tx.send(handled);
+             }
+         }
+         RocJob::Sse(job) => {
+@@ -2384,46 +2391,42 @@
+                     context.shutdown.clone(),
+                 )
+             };
+-            let (completion, receiver) = oneshot::channel();
+             let body_limit = context.config.body_max_bytes;
+             let roc_context = Arc::clone(&context.roc_context);
+             let handler_request = Arc::clone(&active_request);
+             let handler_response_semantics = response_semantics.clone();
+             let handler_telemetry = telemetry.clone();
+             let admission_metrics = context.telemetry.metrics();
+-            let job = move |class| RocScheduledJob {
+-                admission: RocJobAdmission::new(class, admission_metrics),
+-                job: RocJob::Ordinary(OrdinaryRocJob {
+-                    parts,
+-                    metadata,
+-                    body_handle,
+-                    body_limit,
+-                    declared_length,
+-                    roc_context,
+-                    accepted_encodings,
+-                    response_semantics: handler_response_semantics,
+-                    active_request: handler_request,
+-                    telemetry: handler_telemetry,
+-                    route,
+-                    completion,
+-                }),
++            let job = OrdinaryRocJob {
++                parts,
++                metadata,
++                body_handle,
++                body_limit,
++                declared_length,
++                roc_context,
++                accepted_encodings,
++                response_semantics: handler_response_semantics,
++                active_request: handler_request,
++                telemetry: handler_telemetry,
++                route,
+             };
+             let inline = match dispatch {
+                 crate::inline::Dispatch::Inline => context.roc_executor.try_reserve_active(),
+                 crate::inline::Dispatch::Pool => None,
+             };
+             let handled = if let Some(retirement) = inline {
+-                // Run the handler on this worker. It has answered `receiver`
+-                // when execute_roc_job returns.
+                 telemetry.set_destination(Destination::Roc);
+-                execute_roc_job(job(AdmissionClass::Active), retirement);
+-                match receiver.await {
+-                    Ok(Ok(outcome)) => Ok(outcome),
+-                    Ok(Err(error)) => Err(RocDispatchError::Execution(error)),
+-                    Err(_) => Err(RocDispatchError::CompletionLost),
+-                }
++                let admission = RocJobAdmission::new(AdmissionClass::Active, admission_metrics);
++                execute_ordinary(job, admission, retirement, || {})
++                    .map_err(RocDispatchError::Execution)
+             } else {
+-                let admission = context.roc_executor.try_submit(job);
++                let (completion, receiver) = oneshot::channel();
++                let admission = context
++                    .roc_executor
++                    .try_submit(move |class| RocScheduledJob {
++                        admission: RocJobAdmission::new(class, admission_metrics),
++                        job: RocJob::Ordinary(job, completion),
++                    });
+                 match admission {
+                     Err(SubmitError::Full) => {
+                         Err(RocDispatchError::Admission(AdmissionError::Full))

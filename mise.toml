@@ -1,0 +1,50 @@
+# Every tool this repository uses, pinned. Start with `mise run setup`; see
+# CONTRIBUTING.md. The Roc compiler is not here: `zig build setup` installs the
+# release pinned in toolchain.json.
+[tools]
+zig = "0.17.0"
+rust = "1.100.1"
+protoc = "36.0"
+node = "24.24.0"
+# The servers Rook's PostgreSQL and Temporal steps run against; only
+# `mise run setup:platform` installs them.
+postgres = "16.16"
+temporal = "1.10.1"
+# Entire records agent sessions beside commits (see CONTRIBUTING.md). Its
+# release archive holds `entire` and the `git-remote-entire` helper that
+# `entire://` remotes need; mise puts both on PATH.
+"github:entireio/cli" = { version = "0.14.1", matching_regex = "^entire_" }
+
+[settings]
+# The setup tasks choose what to install, so working on a library never
+# downloads Rust or Node. Tasks and `mise exec` use what is installed.
+task.run_auto_install = false
+exec_auto_install = false
+not_found_auto_install = false
+
+[tasks.setup]
+description = "Install Zig, the Roc compiler, every Roc package, the rocky and rook tools and Entire"
+run = "scripts/setup"
+
+[tasks."setup:platform"]
+description = "Also install Rust, protoc, PostgreSQL and Temporal, for Rook's native platform and workers"
+depends = ["setup"]
+run = "mise install rust protoc postgres temporal"
+
+[tasks."setup:ci"]
+description = "Also install Node, so `mise run ci` leaves nothing out"
+depends = ["setup:platform"]
+run = "mise install node"
+
+[tasks.ci]
+description = "Run every check this machine supports, then list the ones it left out: what a pull request must pass before it merges"
+depends = ["setup:ci"]
+run = "scripts/ci"
+
+[tasks.doctor]
+description = "List each tool with the version found, the version wanted and the fix"
+run = "scripts/doctor"
+
+[tasks.check]
+description = "The quick part of `mise run ci`: tool tests, type checks, Roc tests, the examples' tests and the todo smoke test"
+run = "zig build tools-test check test examples/check examples/test examples/smoke"

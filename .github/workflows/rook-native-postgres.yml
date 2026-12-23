@@ -1,0 +1,86 @@
+name: Rook native PostgreSQL
+# Each matrix job is one `zig build web/native-<platform>` step; run them all
+# locally with `zig build web/native` (Linux x86-64; PostgreSQL and Temporal from
+# mise.toml on PATH). On macOS that step leaves out DBOS and Temporal, whose
+# native variants build on Linux only.
+on:
+  workflow_dispatch:
+    inputs:
+      macos_only:
+        description: Run only the macOS job
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Native ${{ matrix.platform }}
+    if: ${{ !inputs.macos_only }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [postgres, dbos, temporal]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Reuse compiled crates across runs through the GitHub Actions cache.
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_INCREMENTAL: "0"
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac
+        with:
+          install: false
+      - run: mise trust --all && mise run setup:platform
+      - uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+        with:
+          version: v0.21.0
+      - name: Build the ${{ matrix.platform }} platform and run its checks
+        env:
+          # The full path: mise resets PATH, which drops the one sccache-action adds.
+          RUSTC_WRAPPER: ${{ env.SCCACHE_PATH }}
+        run: zig build web/native-${{ matrix.platform }}
+      - name: Benchmark the native PostgreSQL pool
+        if: matrix.platform == 'postgres'
+        run: zig build web/native-bench
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && matrix.platform == 'postgres'
+        with:
+          name: rook-native-postgres-benchmarks
+          path: .cache/web/results/
+          if-no-files-found: ignore
+  macos:
+    name: Native postgres on macOS
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
+        with:
+          version: 0.17.0
+      - name: Install PostgreSQL
+        run: |
+          brew install postgresql@16
+          echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
+      - name: Build the platform and run its checks
+        run: zig build web/native-postgres
+  durable:
+    if: ${{ !inputs.macos_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac
+        with:
+          install: false
+      - name: Install the pinned compiler, protoc and disposable servers
+        run: mise trust --all && mise run setup:platform
+      - name: Check the linked Roc worker and recover on both engines
+        run: mise exec -- scripts/durable --bench

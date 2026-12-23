@@ -1,0 +1,6 @@
+[app]
+entry = "main.roc"
+inspect = ["routes"]
+
+[server]
+port = 8000

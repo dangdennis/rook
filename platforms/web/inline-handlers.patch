@@ -1,0 +1,2684 @@
+Run Roc handlers on the Tokio worker that read the request (see src/inline.rs,
+which crash-drain's overlay installs): blocking hosted functions step off the
+worker first, and a route that blocks often or runs long goes to the pool.
+
+--- a/src/cmd.rs
++++ b/src/cmd.rs
+@@ -652,42 +652,44 @@
+     cmd: Cmd,
+     working_dir: InheritOrSet,
+ ) -> CmdExitResult {
+-    let roc_host = roc_host();
+-    let deadline = deadline(cmd.timeout_ms);
+-    let mut command = match cmd_to_std(&cmd, working_dir, roc_host) {
+-        Ok(command) => command,
+-        Err(error) => return try_cmd_exit_err(cmd_exit_error(RunError::Io(error), roc_host)),
+-    };
+-    let _permit = match COMMAND_GATE.acquire(deadline) {
+-        Ok(permit) => permit,
+-        Err(AcquireError::Saturated) => {
+-            return try_cmd_exit_err(cmd_exit_error(RunError::Saturated, roc_host))
+-        }
+-        Err(AcquireError::TimedOut) => {
+-            return try_cmd_exit_err(cmd_exit_error(RunError::Timeout, roc_host))
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let deadline = deadline(cmd.timeout_ms);
++        let mut command = match cmd_to_std(&cmd, working_dir, roc_host) {
++            Ok(command) => command,
++            Err(error) => return try_cmd_exit_err(cmd_exit_error(RunError::Io(error), roc_host)),
++        };
++        let _permit = match COMMAND_GATE.acquire(deadline) {
++            Ok(permit) => permit,
++            Err(AcquireError::Saturated) => {
++                return try_cmd_exit_err(cmd_exit_error(RunError::Saturated, roc_host))
++            }
++            Err(AcquireError::TimedOut) => {
++                return try_cmd_exit_err(cmd_exit_error(RunError::Timeout, roc_host))
++            }
++        };
++        if Instant::now() >= deadline {
++            return try_cmd_exit_err(cmd_exit_error(RunError::Timeout, roc_host));
+         }
+-    };
+-    if Instant::now() >= deadline {
+-        return try_cmd_exit_err(cmd_exit_error(RunError::Timeout, roc_host));
+-    }
+ 
+-    let (mut child, mut process_tree) = match spawn_managed(&mut command) {
+-        Ok(child) => child,
+-        Err(error) => return try_cmd_exit_err(cmd_exit_error(RunError::Io(error), roc_host)),
+-    };
+-    match wait_for_exit(&mut child, &mut process_tree, deadline) {
+-        Ok(status) => {
+-            process_tree.terminate();
+-            match status.code() {
+-                Some(code) => try_cmd_exit_ok(code),
+-                None => try_cmd_exit_err(cmd_exit_error(
+-                    RunError::Io(io::Error::other("process was killed by signal")),
+-                    roc_host,
+-                )),
++        let (mut child, mut process_tree) = match spawn_managed(&mut command) {
++            Ok(child) => child,
++            Err(error) => return try_cmd_exit_err(cmd_exit_error(RunError::Io(error), roc_host)),
++        };
++        match wait_for_exit(&mut child, &mut process_tree, deadline) {
++            Ok(status) => {
++                process_tree.terminate();
++                match status.code() {
++                    Some(code) => try_cmd_exit_ok(code),
++                    None => try_cmd_exit_err(cmd_exit_error(
++                        RunError::Io(io::Error::other("process was killed by signal")),
++                        roc_host,
++                    )),
++                }
+             }
++            Err(error) => try_cmd_exit_err(cmd_exit_error(error, roc_host)),
+         }
+-        Err(error) => try_cmd_exit_err(cmd_exit_error(error, roc_host)),
+-    }
++    })
+ }
+ 
+ #[no_mangle]
+@@ -695,49 +697,51 @@
+     cmd: Cmd,
+     working_dir: InheritOrSet,
+ ) -> CmdOutputResult {
+-    let roc_host = roc_host();
+-    let deadline = deadline(cmd.timeout_ms);
+-    let stdout_limit = cmd.stdout_limit_bytes;
+-    let stderr_limit = cmd.stderr_limit_bytes;
+-    let command = match cmd_to_std(&cmd, working_dir, roc_host) {
+-        Ok(command) => command,
+-        Err(error) => return try_cmd_output_err(output_error(RunError::Io(error), roc_host)),
+-    };
+-    let _permit = match COMMAND_GATE.acquire(deadline) {
+-        Ok(permit) => permit,
+-        Err(AcquireError::Saturated) => {
+-            return try_cmd_output_err(output_error(RunError::Saturated, roc_host))
+-        }
+-        Err(AcquireError::TimedOut) => {
+-            return try_cmd_output_err(output_error(RunError::Timeout, roc_host))
+-        }
+-    };
+-    if Instant::now() >= deadline {
+-        return try_cmd_output_err(output_error(RunError::Timeout, roc_host));
+-    }
+-
+-    match run_captured(command, deadline, stdout_limit, stderr_limit) {
+-        Ok(output) => match output.status.code() {
+-            Some(0) => {
+-                let stdout_bytes =
+-                    unsafe { RocListWith::<u8, false>::from_slice(&output.stdout, roc_host) };
+-                let stderr_bytes =
+-                    unsafe { RocListWith::<u8, false>::from_slice(&output.stderr, roc_host) };
+-                try_cmd_output_ok(CmdOutputSuccess {
+-                    stderr_bytes,
+-                    stdout_bytes,
+-                })
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let deadline = deadline(cmd.timeout_ms);
++        let stdout_limit = cmd.stdout_limit_bytes;
++        let stderr_limit = cmd.stderr_limit_bytes;
++        let command = match cmd_to_std(&cmd, working_dir, roc_host) {
++            Ok(command) => command,
++            Err(error) => return try_cmd_output_err(output_error(RunError::Io(error), roc_host)),
++        };
++        let _permit = match COMMAND_GATE.acquire(deadline) {
++            Ok(permit) => permit,
++            Err(AcquireError::Saturated) => {
++                return try_cmd_output_err(output_error(RunError::Saturated, roc_host))
+             }
+-            Some(exit_code) => {
+-                try_cmd_output_err(nonzero_output_error(output, exit_code, roc_host))
++            Err(AcquireError::TimedOut) => {
++                return try_cmd_output_err(output_error(RunError::Timeout, roc_host))
+             }
+-            None => try_cmd_output_err(output_error(
+-                RunError::Io(io::Error::other("process was killed by signal")),
+-                roc_host,
+-            )),
+-        },
+-        Err(error) => try_cmd_output_err(output_error(error, roc_host)),
+-    }
++        };
++        if Instant::now() >= deadline {
++            return try_cmd_output_err(output_error(RunError::Timeout, roc_host));
++        }
++
++        match run_captured(command, deadline, stdout_limit, stderr_limit) {
++            Ok(output) => match output.status.code() {
++                Some(0) => {
++                    let stdout_bytes =
++                        unsafe { RocListWith::<u8, false>::from_slice(&output.stdout, roc_host) };
++                    let stderr_bytes =
++                        unsafe { RocListWith::<u8, false>::from_slice(&output.stderr, roc_host) };
++                    try_cmd_output_ok(CmdOutputSuccess {
++                        stderr_bytes,
++                        stdout_bytes,
++                    })
++                }
++                Some(exit_code) => {
++                    try_cmd_output_err(nonzero_output_error(output, exit_code, roc_host))
++                }
++                None => try_cmd_output_err(output_error(
++                    RunError::Io(io::Error::other("process was killed by signal")),
++                    roc_host,
++                )),
++            },
++            Err(error) => try_cmd_output_err(output_error(error, roc_host)),
++        }
++    })
+ }
+ 
+ #[cfg(all(test, unix))]
+--- a/src/dir.rs
++++ b/src/dir.rs
+@@ -44,84 +44,94 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_dir_create(path: HostDirCreateArgs) -> DirUnitResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_dir_unit_err(io_err_from_io(&error, roc_host)),
+-    };
+-    match fs::create_dir(path) {
+-        Ok(()) => try_dir_unit_ok(),
+-        Err(error) => try_dir_unit_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_dir_unit_err(io_err_from_io(&error, roc_host)),
++        };
++        match fs::create_dir(path) {
++            Ok(()) => try_dir_unit_ok(),
++            Err(error) => try_dir_unit_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_dir_create_all(path: HostDirCreateAllArgs) -> DirUnitResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_dir_unit_err(io_err_from_io(&error, roc_host)),
+-    };
+-    match fs::create_dir_all(path) {
+-        Ok(()) => try_dir_unit_ok(),
+-        Err(error) => try_dir_unit_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_dir_unit_err(io_err_from_io(&error, roc_host)),
++        };
++        match fs::create_dir_all(path) {
++            Ok(()) => try_dir_unit_ok(),
++            Err(error) => try_dir_unit_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_dir_delete_all(path: HostDirDeleteAllArgs) -> DirUnitResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_dir_unit_err(io_err_from_io(&error, roc_host)),
+-    };
+-    match fs::remove_dir_all(path) {
+-        Ok(()) => try_dir_unit_ok(),
+-        Err(error) => try_dir_unit_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_dir_unit_err(io_err_from_io(&error, roc_host)),
++        };
++        match fs::remove_dir_all(path) {
++            Ok(()) => try_dir_unit_ok(),
++            Err(error) => try_dir_unit_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_dir_delete_empty(path: HostDirDeleteEmptyArgs) -> DirUnitResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_dir_unit_err(io_err_from_io(&error, roc_host)),
+-    };
+-    match fs::remove_dir(path) {
+-        Ok(()) => try_dir_unit_ok(),
+-        Err(error) => try_dir_unit_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_dir_unit_err(io_err_from_io(&error, roc_host)),
++        };
++        match fs::remove_dir(path) {
++            Ok(()) => try_dir_unit_ok(),
++            Err(error) => try_dir_unit_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_dir_list(path: HostDirListArgs) -> DirListResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_dir_list_err(io_err_from_io(&error, roc_host)),
+-    };
+-    match fs::read_dir(path) {
+-        Ok(read_dir) => {
+-            let entries: Vec<std::path::PathBuf> = match read_dir
+-                .map(|entry| entry.map(|entry| entry.path()))
+-                .collect()
+-            {
+-                Ok(entries) => entries,
+-                Err(error) => return try_dir_list_err(io_err_from_io(&error, roc_host)),
+-            };
+-            // SAFETY: every allocated element is initialized below before the
+-            // list is returned to Roc.
+-            let list = unsafe { RocList::<RawPath>::allocate(entries.len(), roc_host) };
+-            for (index, entry) in entries.into_iter().enumerate() {
+-                unsafe {
+-                    list.elements
+-                        .add(index)
+-                        .write(raw_path_from_path_buf(entry, roc_host));
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_dir_list_err(io_err_from_io(&error, roc_host)),
++        };
++        match fs::read_dir(path) {
++            Ok(read_dir) => {
++                let entries: Vec<std::path::PathBuf> = match read_dir
++                    .map(|entry| entry.map(|entry| entry.path()))
++                    .collect()
++                {
++                    Ok(entries) => entries,
++                    Err(error) => return try_dir_list_err(io_err_from_io(&error, roc_host)),
++                };
++                // SAFETY: every allocated element is initialized below before the
++                // list is returned to Roc.
++                let list = unsafe { RocList::<RawPath>::allocate(entries.len(), roc_host) };
++                for (index, entry) in entries.into_iter().enumerate() {
++                    unsafe {
++                        list.elements
++                            .add(index)
++                            .write(raw_path_from_path_buf(entry, roc_host));
++                    }
+                 }
++                try_dir_list_ok(list)
+             }
+-            try_dir_list_ok(list)
++            Err(error) => try_dir_list_err(io_err_from_io(&error, roc_host)),
+         }
+-        Err(error) => try_dir_list_err(io_err_from_io(&error, roc_host)),
+-    }
++    })
+ }
+--- a/src/file.rs
++++ b/src/file.rs
+@@ -219,15 +219,17 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_delete(path: HostFileDeleteArgs) -> FileDeleteResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_file_delete_err(io_err_from_io(&error, roc_host)),
+-    };
+-    match fs::remove_file(path) {
+-        Ok(()) => try_file_delete_ok(),
+-        Err(error) => try_file_delete_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_file_delete_err(io_err_from_io(&error, roc_host)),
++        };
++        match fs::remove_file(path) {
++            Ok(()) => try_file_delete_ok(),
++            Err(error) => try_file_delete_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+@@ -235,24 +237,26 @@
+     original_path: HostFileHardLinkArg0,
+     link_path: HostFileHardLinkArg1,
+ ) -> FileWriteUtf8Result {
+-    let roc_host = roc_host();
+-    let original_path = match path_buf_from_raw_path(original_path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => {
+-            // The second hosted argument is also owned even when the first is invalid.
+-            let _ = path_buf_from_raw_path(link_path, roc_host);
+-            return try_file_write_utf8_err(io_err_from_io(&error, roc_host));
+-        }
+-    };
+-    let link_path = match path_buf_from_raw_path(link_path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
+-    };
+-
+-    match fs::hard_link(original_path, link_path) {
+-        Ok(()) => try_file_write_utf8_ok(),
+-        Err(error) => try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let original_path = match path_buf_from_raw_path(original_path, roc_host) {
++            Ok(path) => path,
++            Err(error) => {
++                // The second hosted argument is also owned even when the first is invalid.
++                let _ = path_buf_from_raw_path(link_path, roc_host);
++                return try_file_write_utf8_err(io_err_from_io(&error, roc_host));
++            }
++        };
++        let link_path = match path_buf_from_raw_path(link_path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
++        };
++
++        match fs::hard_link(original_path, link_path) {
++            Ok(()) => try_file_write_utf8_ok(),
++            Err(error) => try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+@@ -260,65 +264,71 @@
+     from: HostFileRenameArg0,
+     to: HostFileRenameArg1,
+ ) -> FileWriteUtf8Result {
+-    let roc_host = roc_host();
+-    let from = match path_buf_from_raw_path(from, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => {
+-            // The second hosted argument is also owned even when the first is invalid.
+-            let _ = path_buf_from_raw_path(to, roc_host);
+-            return try_file_write_utf8_err(io_err_from_io(&error, roc_host));
+-        }
+-    };
+-    let to = match path_buf_from_raw_path(to, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
+-    };
+-
+-    match fs::rename(from, to) {
+-        Ok(()) => try_file_write_utf8_ok(),
+-        Err(error) => try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let from = match path_buf_from_raw_path(from, roc_host) {
++            Ok(path) => path,
++            Err(error) => {
++                // The second hosted argument is also owned even when the first is invalid.
++                let _ = path_buf_from_raw_path(to, roc_host);
++                return try_file_write_utf8_err(io_err_from_io(&error, roc_host));
++            }
++        };
++        let to = match path_buf_from_raw_path(to, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
++        };
++
++        match fs::rename(from, to) {
++            Ok(()) => try_file_write_utf8_ok(),
++            Err(error) => try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_read_bytes(path: HostFileReadBytesArgs) -> FileBytesResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_file_bytes_err(io_err_from_io(&error, roc_host)),
+-    };
+-    match read_file_bounded(path) {
+-        Ok(bytes) if bytes.len() as u64 <= MAX_MATERIALIZED_FILE_BYTES => {
+-            try_file_bytes_ok(unsafe {
+-                // SAFETY: the returned Roc list owns a copy of `bytes`.
+-                RocListWith::<u8, false>::from_slice(&bytes, roc_host)
+-            })
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_file_bytes_err(io_err_from_io(&error, roc_host)),
++        };
++        match read_file_bounded(path) {
++            Ok(bytes) if bytes.len() as u64 <= MAX_MATERIALIZED_FILE_BYTES => {
++                try_file_bytes_ok(unsafe {
++                    // SAFETY: the returned Roc list owns a copy of `bytes`.
++                    RocListWith::<u8, false>::from_slice(&bytes, roc_host)
++                })
++            }
++            Ok(_) => try_file_bytes_err(file_materialization_limit_error(roc_host)),
++            Err(error) => try_file_bytes_err(io_err_from_io(&error, roc_host)),
+         }
+-        Ok(_) => try_file_bytes_err(file_materialization_limit_error(roc_host)),
+-        Err(error) => try_file_bytes_err(io_err_from_io(&error, roc_host)),
+-    }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_read_utf8(path: HostFileReadUtf8Args) -> FileStrResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_file_str_err(io_err_from_io(&error, roc_host)),
+-    };
+-    match read_file_bounded(path) {
+-        Ok(bytes) if bytes.len() as u64 <= MAX_MATERIALIZED_FILE_BYTES => {
+-            match String::from_utf8(bytes) {
+-                Ok(content) => try_file_str_ok(RocStr::from_str(&content, roc_host)),
+-                Err(error) => try_file_str_err(io_err_from_io(
+-                    &io::Error::new(io::ErrorKind::InvalidData, error),
+-                    roc_host,
+-                )),
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_file_str_err(io_err_from_io(&error, roc_host)),
++        };
++        match read_file_bounded(path) {
++            Ok(bytes) if bytes.len() as u64 <= MAX_MATERIALIZED_FILE_BYTES => {
++                match String::from_utf8(bytes) {
++                    Ok(content) => try_file_str_ok(RocStr::from_str(&content, roc_host)),
++                    Err(error) => try_file_str_err(io_err_from_io(
++                        &io::Error::new(io::ErrorKind::InvalidData, error),
++                        roc_host,
++                    )),
++                }
+             }
++            Ok(_) => try_file_str_err(file_materialization_limit_error(roc_host)),
++            Err(error) => try_file_str_err(io_err_from_io(&error, roc_host)),
+         }
+-        Ok(_) => try_file_str_err(file_materialization_limit_error(roc_host)),
+-        Err(error) => try_file_str_err(io_err_from_io(&error, roc_host)),
+-    }
++    })
+ }
+ 
+ const MAX_OPEN_FILE_READERS: usize = 64;
+@@ -371,78 +381,84 @@
+     path: HostFileOpenReaderArg0,
+     capacity: u64,
+ ) -> FileReaderOpenResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_file_reader_err(io_err_from_io(&error, roc_host)),
+-    };
+-    if capacity > MAX_FILE_READER_BUFFER_BYTES {
+-        return try_file_reader_err(crate::abi::io_err_other(
+-            "file reader buffer capacity cannot exceed 1 MiB",
+-            roc_host,
+-        ));
+-    }
+-    let reservation = match reserve_file_reader() {
+-        Ok(reservation) => reservation,
+-        Err(ReserveError::Capacity) => {
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_file_reader_err(io_err_from_io(&error, roc_host)),
++        };
++        if capacity > MAX_FILE_READER_BUFFER_BYTES {
+             return try_file_reader_err(crate::abi::io_err_other(
+-                "file reader capacity is exhausted",
++                "file reader buffer capacity cannot exceed 1 MiB",
+                 roc_host,
+             ));
+         }
+-    };
+-    match fs::File::open(path) {
+-        Ok(file) => {
+-            let reader = if capacity == 0 {
+-                BufReader::new(file)
+-            } else {
+-                BufReader::with_capacity(capacity as usize, file)
+-            };
+-            try_file_reader_ok(reservation.insert(Mutex::new(reader)))
++        let reservation = match reserve_file_reader() {
++            Ok(reservation) => reservation,
++            Err(ReserveError::Capacity) => {
++                return try_file_reader_err(crate::abi::io_err_other(
++                    "file reader capacity is exhausted",
++                    roc_host,
++                ));
++            }
++        };
++        match fs::File::open(path) {
++            Ok(file) => {
++                let reader = if capacity == 0 {
++                    BufReader::new(file)
++                } else {
++                    BufReader::with_capacity(capacity as usize, file)
++                };
++                try_file_reader_ok(reservation.insert(Mutex::new(reader)))
++            }
++            Err(error) => try_file_reader_err(io_err_from_io(&error, roc_host)),
+         }
+-        Err(error) => try_file_reader_err(io_err_from_io(&error, roc_host)),
+-    }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_read_line(handle: *mut u64) -> FileReaderLineResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        match unsafe { file_reader_ref(handle) } {
+-            Ok(reader) => match try_lock(reader) {
+-                Ok(mut reader) => {
+-                    let mut buffer = Vec::new();
+-                    let read = reader
+-                        .by_ref()
+-                        .take(MAX_MATERIALIZED_FILE_BYTES + 1)
+-                        .read_until(b'\n', &mut buffer);
+-                    match read {
+-                        Ok(_) if buffer.len() as u64 <= MAX_MATERIALIZED_FILE_BYTES => {
+-                            try_file_reader_line_ok(unsafe {
+-                                RocListWith::<u8, false>::from_slice(&buffer, roc_host)
+-                            })
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            match unsafe { file_reader_ref(handle) } {
++                Ok(reader) => match try_lock(reader) {
++                    Ok(mut reader) => {
++                        let mut buffer = Vec::new();
++                        let read = reader
++                            .by_ref()
++                            .take(MAX_MATERIALIZED_FILE_BYTES + 1)
++                            .read_until(b'\n', &mut buffer);
++                        match read {
++                            Ok(_) if buffer.len() as u64 <= MAX_MATERIALIZED_FILE_BYTES => {
++                                try_file_reader_line_ok(unsafe {
++                                    RocListWith::<u8, false>::from_slice(&buffer, roc_host)
++                                })
++                            }
++                            Ok(_) => {
++                                try_file_reader_line_err(file_materialization_limit_error(roc_host))
++                            }
++                            Err(error) => {
++                                try_file_reader_line_err(io_err_from_io(&error, roc_host))
++                            }
+                         }
+-                        Ok(_) => {
+-                            try_file_reader_line_err(file_materialization_limit_error(roc_host))
+-                        }
+-                        Err(error) => try_file_reader_line_err(io_err_from_io(&error, roc_host)),
+                     }
+-                }
+-                Err(CapabilityLockError::Busy) => try_file_reader_line_err(
+-                    crate::abi::io_err_other("file reader is already in use", roc_host),
+-                ),
+-                Err(CapabilityLockError::Poisoned) => try_file_reader_line_err(
+-                    crate::abi::io_err_other("file reader is unavailable", roc_host),
+-                ),
+-            },
+-            Err(_) => try_file_reader_line_err(crate::abi::io_err_other(
+-                "file reader handle is stale or invalid",
+-                roc_host,
+-            )),
+-        }
+-    };
+-    release_file_reader(handle, roc_host);
+-    result
++                    Err(CapabilityLockError::Busy) => try_file_reader_line_err(
++                        crate::abi::io_err_other("file reader is already in use", roc_host),
++                    ),
++                    Err(CapabilityLockError::Poisoned) => try_file_reader_line_err(
++                        crate::abi::io_err_other("file reader is unavailable", roc_host),
++                    ),
++                },
++                Err(_) => try_file_reader_line_err(crate::abi::io_err_other(
++                    "file reader handle is stale or invalid",
++                    roc_host,
++                )),
++            }
++        };
++        release_file_reader(handle, roc_host);
++        result
++    })
+ }
+ 
+ fn file_metadata(path: impl IntoRawPath, roc_host: &RocHost) -> io::Result<fs::Metadata> {
+@@ -451,11 +467,13 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_size_in_bytes(path: HostFileSizeInBytesArgs) -> FileSizeResult {
+-    let roc_host = roc_host();
+-    match file_metadata(path, roc_host) {
+-        Ok(metadata) => try_file_size_ok(metadata.len()),
+-        Err(error) => try_file_size_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        match file_metadata(path, roc_host) {
++            Ok(metadata) => try_file_size_ok(metadata.len()),
++            Err(error) => try_file_size_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ fn file_permission_bit(path: impl IntoRawPath, roc_host: &RocHost, bit: u32) -> io::Result<bool> {
+@@ -494,29 +512,35 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_is_executable(path: HostFileIsExecutableArgs) -> FileBoolResult {
+-    let roc_host = roc_host();
+-    match file_permission_bit(path, roc_host, 0o111) {
+-        Ok(value) => try_file_bool_ok(value),
+-        Err(error) => try_file_bool_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        match file_permission_bit(path, roc_host, 0o111) {
++            Ok(value) => try_file_bool_ok(value),
++            Err(error) => try_file_bool_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_is_readable(path: HostFileIsReadableArgs) -> FileBoolResult {
+-    let roc_host = roc_host();
+-    match file_permission_bit(path, roc_host, 0o400) {
+-        Ok(value) => try_file_bool_ok(value),
+-        Err(error) => try_file_bool_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        match file_permission_bit(path, roc_host, 0o400) {
++            Ok(value) => try_file_bool_ok(value),
++            Err(error) => try_file_bool_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_is_writable(path: HostFileIsWritableArgs) -> FileBoolResult {
+-    let roc_host = roc_host();
+-    match file_permission_bit(path, roc_host, 0o200) {
+-        Ok(value) => try_file_bool_ok(value),
+-        Err(error) => try_file_bool_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        match file_permission_bit(path, roc_host, 0o200) {
++            Ok(value) => try_file_bool_ok(value),
++            Err(error) => try_file_bool_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ fn file_time(
+@@ -548,29 +572,35 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_time_accessed(path: HostFileTimeAccessedArgs) -> FileTimeResult {
+-    let roc_host = roc_host();
+-    match file_time(path, roc_host, fs::Metadata::accessed) {
+-        Ok(value) => try_file_time_ok(value),
+-        Err(error) => try_file_time_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        match file_time(path, roc_host, fs::Metadata::accessed) {
++            Ok(value) => try_file_time_ok(value),
++            Err(error) => try_file_time_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_time_created(path: HostFileTimeCreatedArgs) -> FileTimeResult {
+-    let roc_host = roc_host();
+-    match file_time(path, roc_host, file_created_time) {
+-        Ok(value) => try_file_time_ok(value),
+-        Err(error) => try_file_time_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        match file_time(path, roc_host, file_created_time) {
++            Ok(value) => try_file_time_ok(value),
++            Err(error) => try_file_time_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_file_time_modified(path: HostFileTimeModifiedArgs) -> FileTimeResult {
+-    let roc_host = roc_host();
+-    match file_time(path, roc_host, fs::Metadata::modified) {
+-        Ok(value) => try_file_time_ok(value),
+-        Err(error) => try_file_time_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        match file_time(path, roc_host, fs::Metadata::modified) {
++            Ok(value) => try_file_time_ok(value),
++            Err(error) => try_file_time_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+@@ -578,21 +608,23 @@
+     path: HostFileWriteBytesArg0,
+     bytes: RocListWith<u8, false>,
+ ) -> FileWriteBytesResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => {
+-            unsafe { bytes.decref(roc_host) };
+-            return try_file_write_bytes_err(io_err_from_io(&error, roc_host));
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => {
++                unsafe { bytes.decref(roc_host) };
++                return try_file_write_bytes_err(io_err_from_io(&error, roc_host));
++            }
++        };
++        let result = fs::write(path, bytes.as_slice());
++        unsafe { bytes.decref(roc_host) };
++
++        match result {
++            Ok(()) => try_file_write_bytes_ok(),
++            Err(error) => try_file_write_bytes_err(io_err_from_io(&error, roc_host)),
+         }
+-    };
+-    let result = fs::write(path, bytes.as_slice());
+-    unsafe { bytes.decref(roc_host) };
+-
+-    match result {
+-        Ok(()) => try_file_write_bytes_ok(),
+-        Err(error) => try_file_write_bytes_err(io_err_from_io(&error, roc_host)),
+-    }
++    })
+ }
+ 
+ #[no_mangle]
+@@ -600,21 +632,23 @@
+     path: HostFileWriteUtf8Arg0,
+     content: RocStr,
+ ) -> FileWriteUtf8Result {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => {
+-            unsafe { content.decref(roc_host) };
+-            return try_file_write_utf8_err(io_err_from_io(&error, roc_host));
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => {
++                unsafe { content.decref(roc_host) };
++                return try_file_write_utf8_err(io_err_from_io(&error, roc_host));
++            }
++        };
++        let content_string = content.as_str().to_owned();
++        unsafe { content.decref(roc_host) };
++
++        match fs::write(path, content_string) {
++            Ok(()) => try_file_write_utf8_ok(),
++            Err(error) => try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
+         }
+-    };
+-    let content_string = content.as_str().to_owned();
+-    unsafe { content.decref(roc_host) };
+-
+-    match fs::write(path, content_string) {
+-        Ok(()) => try_file_write_utf8_ok(),
+-        Err(error) => try_file_write_utf8_err(io_err_from_io(&error, roc_host)),
+-    }
++    })
+ }
+ 
+ #[cfg(test)]
+--- a/src/http.rs
++++ b/src/http.rs
+@@ -785,81 +785,85 @@
+ pub extern "C" fn hosted_http_exchange_v2(
+     args: HostHttpSendRequestArgs,
+ ) -> HostHttpSendRequestResult {
+-    let roc_host = roc_host();
+-    let timeout_ms = args.timeout_ms.max(1);
+-    let max_response_bytes = args.max_response_bytes;
+-    let deadline = Instant::now()
+-        .checked_add(Duration::from_millis(timeout_ms))
+-        .unwrap_or_else(Instant::now);
+-
+-    // Build the hyper request from borrowed args, then release the owned Roc
+-    // values after the request has copied everything it needs.
+-    let operation = args.operation;
+-    let stream_id = args.stream_id;
+-    let request_result = match operation {
+-        0 | OPEN_STREAM => Some(build_hyper_request(&args)),
+-        _ => None,
+-    };
+-    unsafe { args.body.decref(roc_host) };
+-    for header in args.headers.as_slice() {
+-        unsafe { header.decref(roc_host) };
+-    }
+-    unsafe { args.headers.decref(roc_host) };
+-    unsafe { args.method_ext.decref(roc_host) };
+-    unsafe { args.uri.decref(roc_host) };
+-
+-    let request = match request_result {
+-        Some(Ok(request)) => request,
+-        Some(Err(error)) => return invalid_request_error(&error.detail, roc_host),
+-        None if operation == READ_STREAM || operation == CLOSE_STREAM => {
+-            return stream_step(operation, stream_id, roc_host);
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let timeout_ms = args.timeout_ms.max(1);
++        let max_response_bytes = args.max_response_bytes;
++        let deadline = Instant::now()
++            .checked_add(Duration::from_millis(timeout_ms))
++            .unwrap_or_else(Instant::now);
++
++        // Build the hyper request from borrowed args, then release the owned Roc
++        // values after the request has copied everything it needs.
++        let operation = args.operation;
++        let stream_id = args.stream_id;
++        let request_result = match operation {
++            0 | OPEN_STREAM => Some(build_hyper_request(&args)),
++            _ => None,
++        };
++        unsafe { args.body.decref(roc_host) };
++        for header in args.headers.as_slice() {
++            unsafe { header.decref(roc_host) };
+         }
+-        None => return invalid_request_error("unknown outbound HTTP operation", roc_host),
+-    };
+-    let endpoint = match endpoint_for_request(&request) {
+-        Ok(endpoint) => endpoint,
+-        Err(error) => return invalid_request_error(&error.detail, roc_host),
+-    };
+-
+-    if operation == OPEN_STREAM {
+-        return match open_body(request, endpoint, deadline, max_response_bytes) {
+-            Ok((head, body)) => match register_stream(body) {
+-                Ok(id) => stream_response(head.status, &head.headers, &[], id, roc_host),
+-                Err(error) => transport_error(error, roc_host),
+-            },
+-            Err(error) => transport_error(error, roc_host),
++        unsafe { args.headers.decref(roc_host) };
++        unsafe { args.method_ext.decref(roc_host) };
++        unsafe { args.uri.decref(roc_host) };
++
++        let request = match request_result {
++            Some(Ok(request)) => request,
++            Some(Err(error)) => return invalid_request_error(&error.detail, roc_host),
++            None if operation == READ_STREAM || operation == CLOSE_STREAM => {
++                return stream_step(operation, stream_id, roc_host);
++            }
++            None => return invalid_request_error("unknown outbound HTTP operation", roc_host),
++        };
++        let endpoint = match endpoint_for_request(&request) {
++            Ok(endpoint) => endpoint,
++            Err(error) => return invalid_request_error(&error.detail, roc_host),
+         };
+-    }
+ 
+-    let _permit = match OUTBOUND_GATE.acquire(deadline) {
+-        Ok(permit) => permit,
+-        Err(AcquireError::Saturated) => {
+-            return transport_error(TransportError::Saturated, roc_host)
++        if operation == OPEN_STREAM {
++            return match open_body(request, endpoint, deadline, max_response_bytes) {
++                Ok((head, body)) => match register_stream(body) {
++                    Ok(id) => stream_response(head.status, &head.headers, &[], id, roc_host),
++                    Err(error) => transport_error(error, roc_host),
++                },
++                Err(error) => transport_error(error, roc_host),
++            };
+         }
+-        Err(AcquireError::TimedOut) => return transport_error(TransportError::Timeout, roc_host),
+-    };
+-    let remaining = deadline.saturating_duration_since(Instant::now());
+-    if remaining.is_zero() {
+-        return transport_error(TransportError::Timeout, roc_host);
+-    }
+-
+-    let outbound = outbound_http();
+-    let result = outbound.runtime.block_on(async {
+-        match tokio::time::timeout(
+-            remaining,
+-            async_send_request(request, endpoint, &outbound.client, max_response_bytes),
+-        )
+-        .await
+-        {
+-            Ok(response) => response,
+-            Err(_) => Err(TransportError::Timeout),
++
++        let _permit = match OUTBOUND_GATE.acquire(deadline) {
++            Ok(permit) => permit,
++            Err(AcquireError::Saturated) => {
++                return transport_error(TransportError::Saturated, roc_host)
++            }
++            Err(AcquireError::TimedOut) => {
++                return transport_error(TransportError::Timeout, roc_host)
++            }
++        };
++        let remaining = deadline.saturating_duration_since(Instant::now());
++        if remaining.is_zero() {
++            return transport_error(TransportError::Timeout, roc_host);
+         }
+-    });
+ 
+-    match result {
+-        Ok(response) => try_http_ok(internal_response_to_roc(response, roc_host)),
+-        Err(error) => transport_error(error, roc_host),
+-    }
++        let outbound = outbound_http();
++        let result = outbound.runtime.block_on(async {
++            match tokio::time::timeout(
++                remaining,
++                async_send_request(request, endpoint, &outbound.client, max_response_bytes),
++            )
++            .await
++            {
++                Ok(response) => response,
++                Err(_) => Err(TransportError::Timeout),
++            }
++        });
++
++        match result {
++            Ok(response) => try_http_ok(internal_response_to_roc(response, roc_host)),
++            Err(error) => transport_error(error, roc_host),
++        }
++    })
+ }
+ 
+ #[cfg(test)]
+--- a/src/http_server.rs
++++ b/src/http_server.rs
+@@ -503,6 +503,7 @@
+     response_semantics: RequestSemantics,
+     active_request: Arc<ActiveRequest>,
+     telemetry: crate::telemetry::RequestTelemetry,
++    route: crate::inline::Route,
+     completion: oneshot::Sender<Result<RocOutcome, RocExecutionError>>,
+ }
+ 
+@@ -578,6 +579,7 @@
+                 response_semantics,
+                 active_request,
+                 telemetry,
++                route,
+                 completion,
+             } = job;
+             // A Roc call that crashes does not return here. Thus, the crash ends
+@@ -590,7 +592,9 @@
+                 parts.method.to_string(),
+                 move || {
+                     crash_body.expire();
+-                    drop(active_request);
++                    // The dispatch frame that also holds this request may never
++                    // return: it does not when the handler ran inline.
++                    active_request.release();
+                     if let Some(completion) = crash_completion
+                         .lock()
+                         .ok()
+@@ -609,12 +613,15 @@
+                     declared_length,
+                 );
+                 let request_context = roc_context.retain_for_request();
+-                let (result, handler_duration) = call_roc(
+-                    roc_request,
+-                    request_context,
+-                    accepted_encodings,
+-                    &response_semantics,
+-                );
++                let ((result, handler_duration), cost) = crate::inline::measure(|| {
++                    call_roc(
++                        roc_request,
++                        request_context,
++                        accepted_encodings,
++                        &response_semantics,
++                    )
++                });
++                route.record(cost);
+                 active_handler.record_duration(handler_duration);
+                 telemetry.record_handler(queue_wait, handler_duration);
+                 result
+@@ -828,7 +835,16 @@
+         .enable_all()
+         .build()
+     {
+-        Ok(runtime) => runtime.block_on(runner(context)),
++        Ok(runtime) => {
++            let reason = runtime.block_on(runner(context));
++            if crate::crash::happened() {
++                // A crashed inline handler parked a runtime thread for good,
++                // and dropping the runtime would wait for it. The process
++                // exits below.
++                std::mem::forget(runtime);
++            }
++            reason
++        }
+         Err(error) => {
+             ShutdownReason::RuntimeFailed(format!("failed to initialize Tokio runtime: {error}"))
+         }
+@@ -2369,7 +2385,8 @@
+             let handler_response_semantics = response_semantics.clone();
+             let handler_telemetry = telemetry.clone();
+             let admission_metrics = context.telemetry.metrics();
+-            let admission = context.roc_executor.try_submit(|class| RocScheduledJob {
++            let route = crate::inline::Route::of(parts.method.as_str(), parts.uri.path());
++            let job = move |class| RocScheduledJob {
+                 admission: RocJobAdmission::new(class, admission_metrics),
+                 job: RocJob::Ordinary(OrdinaryRocJob {
+                     parts,
+@@ -2382,53 +2399,73 @@
+                     response_semantics: handler_response_semantics,
+                     active_request: handler_request,
+                     telemetry: handler_telemetry,
++                    route,
+                     completion,
+                 }),
+-            });
+-            let handled = match admission {
+-                Err(SubmitError::Full) => Err(RocDispatchError::Admission(AdmissionError::Full)),
+-                Err(SubmitError::Stopping) => {
+-                    Err(RocDispatchError::Admission(AdmissionError::Stopping))
+-                }
+-                Ok(admission) => {
+-                    telemetry.set_destination(Destination::Roc);
+-                    let mut receiver = receiver;
+-                    let mut queued = (admission.class == AdmissionClass::Queued).then(|| {
+-                        QueuedRocJobGuard::new(context.roc_executor.clone(), admission.ticket)
+-                    });
+-                    let received = if let Some(queued) = &mut queued {
+-                        match tokio::time::timeout(
+-                            context.config.handler_queue_timeout,
+-                            &mut receiver,
+-                        )
+-                        .await
+-                        {
+-                            Ok(received) => received,
+-                            Err(_) => {
+-                                if queued.cancel() {
+-                                    telemetry.reject(RejectionReason::HandlerOverload);
+-                                    return finalize_and_track_response(
+-                                        handler_queue_timed_out(),
+-                                        &response_semantics,
+-                                        Some(active_request),
+-                                        http1_activity,
+-                                        Some(body_idle_timeout),
+-                                        &telemetry,
+-                                    );
++            };
++            let inline = match route.dispatch() {
++                crate::inline::Dispatch::Inline => context.roc_executor.try_reserve_active(),
++                crate::inline::Dispatch::Pool => None,
++            };
++            let handled = if let Some(retirement) = inline {
++                // Run the handler on this worker. It has answered `receiver`
++                // when execute_roc_job returns.
++                telemetry.set_destination(Destination::Roc);
++                execute_roc_job(job(AdmissionClass::Active), retirement);
++                match receiver.await {
++                    Ok(Ok(outcome)) => Ok(outcome),
++                    Ok(Err(error)) => Err(RocDispatchError::Execution(error)),
++                    Err(_) => Err(RocDispatchError::CompletionLost),
++                }
++            } else {
++                let admission = context.roc_executor.try_submit(job);
++                match admission {
++                    Err(SubmitError::Full) => {
++                        Err(RocDispatchError::Admission(AdmissionError::Full))
++                    }
++                    Err(SubmitError::Stopping) => {
++                        Err(RocDispatchError::Admission(AdmissionError::Stopping))
++                    }
++                    Ok(admission) => {
++                        telemetry.set_destination(Destination::Roc);
++                        let mut receiver = receiver;
++                        let mut queued = (admission.class == AdmissionClass::Queued).then(|| {
++                            QueuedRocJobGuard::new(context.roc_executor.clone(), admission.ticket)
++                        });
++                        let received = if let Some(queued) = &mut queued {
++                            match tokio::time::timeout(
++                                context.config.handler_queue_timeout,
++                                &mut receiver,
++                            )
++                            .await
++                            {
++                                Ok(received) => received,
++                                Err(_) => {
++                                    if queued.cancel() {
++                                        telemetry.reject(RejectionReason::HandlerOverload);
++                                        return finalize_and_track_response(
++                                            handler_queue_timed_out(),
++                                            &response_semantics,
++                                            Some(active_request),
++                                            http1_activity,
++                                            Some(body_idle_timeout),
++                                            &telemetry,
++                                        );
++                                    }
++                                    receiver.await
+                                 }
+-                                receiver.await
+                             }
++                        } else {
++                            receiver.await
++                        };
++                        if let Some(queued) = &mut queued {
++                            queued.disarm();
++                        }
++                        match received {
++                            Ok(Ok(outcome)) => Ok(outcome),
++                            Ok(Err(error)) => Err(RocDispatchError::Execution(error)),
++                            Err(_) => Err(RocDispatchError::CompletionLost),
+                         }
+-                    } else {
+-                        receiver.await
+-                    };
+-                    if let Some(queued) = &mut queued {
+-                        queued.disarm();
+-                    }
+-                    match received {
+-                        Ok(Ok(outcome)) => Ok(outcome),
+-                        Ok(Err(error)) => Err(RocDispatchError::Execution(error)),
+-                        Err(_) => Err(RocDispatchError::CompletionLost),
+                     }
+                 }
+             };
+@@ -3104,7 +3141,12 @@
+     context.requests.begin_draining();
+     let drained = tokio::time::timeout(context.config.drain_timeout, async {
+         context.requests.wait_for_idle().await;
+-        while connections.join_next().await.is_some() {}
++        // A crashed inline handler stopped its connection's task for good.
++        while connections.len() > crate::crash::stopped_connections() {
++            if connections.join_next().await.is_none() {
++                break;
++            }
++        }
+     })
+     .await;
+ 
+--- a/src/path.rs
++++ b/src/path.rs
+@@ -192,23 +192,25 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_path_type(path: HostPathTypeArgs) -> PathTypeResult {
+-    let roc_host = roc_host();
+-    let path = match path_buf_from_raw_path(path, roc_host) {
+-        Ok(path) => path,
+-        Err(error) => return try_path_type_err(io_err_from_io(&error, roc_host)),
+-    };
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match path_buf_from_raw_path(path, roc_host) {
++            Ok(path) => path,
++            Err(error) => return try_path_type_err(io_err_from_io(&error, roc_host)),
++        };
+ 
+-    match path.symlink_metadata() {
+-        Ok(metadata) => {
+-            let file_type = metadata.file_type();
+-            try_path_type_ok(PathInfo {
+-                is_dir: metadata.is_dir(),
+-                is_file: metadata.is_file(),
+-                is_sym_link: file_type.is_symlink(),
+-            })
++        match path.symlink_metadata() {
++            Ok(metadata) => {
++                let file_type = metadata.file_type();
++                try_path_type_ok(PathInfo {
++                    is_dir: metadata.is_dir(),
++                    is_file: metadata.is_file(),
++                    is_sym_link: file_type.is_symlink(),
++                })
++            }
++            Err(error) => try_path_type_err(io_err_from_io(&error, roc_host)),
+         }
+-        Err(error) => try_path_type_err(io_err_from_io(&error, roc_host)),
+-    }
++    })
+ }
+ 
+ #[cfg(test)]
+--- a/src/request_body.rs
++++ b/src/request_body.rs
+@@ -208,7 +208,15 @@
+         }
+ 
+         loop {
+-            let message = receiver.as_mut().and_then(mpsc::Receiver::blocking_recv);
++            // A buffered chunk needs no wait. Otherwise wait without holding
++            // the Tokio worker, which may be the one pumping this body.
++            let message = receiver.as_mut().and_then(|receiver| match receiver.try_recv() {
++                Ok(message) => Some(message),
++                Err(mpsc::error::TryRecvError::Disconnected) => None,
++                Err(mpsc::error::TryRecvError::Empty) => {
++                    crate::inline::blocking(|| receiver.blocking_recv())
++                }
++            });
+ 
+             // Cancellation/expiry wins a race with an already-buffered chunk.
+             if let Some(result) = self.check_terminal() {
+@@ -1226,29 +1234,31 @@
+     relative: RocStr,
+     digest_tag: u8,
+ ) -> BodyWriteResult {
+-    let root_id_owned = root_id.as_str().to_owned();
+-    let relative_owned = relative.as_str().to_owned();
+-    unsafe {
+-        root_id.decref(roc_host());
+-        relative.decref(roc_host());
+-    }
+-    let body = OwnedBodyArgument::new(handle, roc_host());
+-    let digest = match DigestKind::from_abi(digest_tag) {
+-        Ok(digest) => digest,
+-        Err(error) => return body_write_error(to_host_write_error(error)),
+-    };
+-    match body
+-        .state()
+-        .write_file(requested_limit, &root_id_owned, &relative_owned, digest)
+-    {
+-        Ok(success) => {
+-            let digest = success
+-                .sha256
+-                .map(|bytes| unsafe { RocListWith::from_slice(&bytes, roc_host()) });
+-            body_write_ok(success.bytes_written, digest)
++    crate::inline::blocking(|| {
++        let root_id_owned = root_id.as_str().to_owned();
++        let relative_owned = relative.as_str().to_owned();
++        unsafe {
++            root_id.decref(roc_host());
++            relative.decref(roc_host());
+         }
+-        Err(error) => body_write_error(to_host_write_error(error)),
+-    }
++        let body = OwnedBodyArgument::new(handle, roc_host());
++        let digest = match DigestKind::from_abi(digest_tag) {
++            Ok(digest) => digest,
++            Err(error) => return body_write_error(to_host_write_error(error)),
++        };
++        match body
++            .state()
++            .write_file(requested_limit, &root_id_owned, &relative_owned, digest)
++        {
++            Ok(success) => {
++                let digest = success
++                    .sha256
++                    .map(|bytes| unsafe { RocListWith::from_slice(&bytes, roc_host()) });
++                body_write_ok(success.bytes_written, digest)
++            }
++            Err(error) => body_write_error(to_host_write_error(error)),
++        }
++    })
+ }
+ 
+ #[cfg(test)]
+--- a/src/roc_executor.rs
++++ b/src/roc_executor.rs
+@@ -58,11 +58,24 @@
+ /// zero-waiting executor. Dropping the guard is the panic-safe fallback.
+ pub(crate) struct JobRetirement<T: Send + 'static> {
+     inner: Option<Arc<Inner<T>>>,
++    runner: Runner,
++}
++
++/// Who runs an admitted job.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++enum Runner {
++    Worker,
++    /// The thread that reserved the slot. Its retirement may let an idle
++    /// worker take a waiting job.
++    Caller,
+ }
+ 
+ impl<T: Send + 'static> JobRetirement<T> {
+-    fn new(inner: Arc<Inner<T>>) -> Self {
+-        Self { inner: Some(inner) }
++    fn new(inner: Arc<Inner<T>>, runner: Runner) -> Self {
++        Self {
++            inner: Some(inner),
++            runner,
++        }
+     }
+ 
+     pub(crate) fn retire(mut self) {
+@@ -70,6 +83,7 @@
+             self.inner
+                 .take()
+                 .expect("fixed executor job is retired exactly once"),
++            self.runner,
+         );
+     }
+ }
+@@ -77,7 +91,7 @@
+ impl<T: Send + 'static> Drop for JobRetirement<T> {
+     fn drop(&mut self) {
+         if let Some(inner) = self.inner.take() {
+-            retire_job(inner);
++            retire_job(inner, self.runner);
+         }
+     }
+ }
+@@ -199,6 +213,25 @@
+         Ok(Submission { class, ticket })
+     }
+ 
++    /// Take one active slot for a job the caller runs on its own thread.
++    ///
++    /// `None` when every worker's slot is taken or admission has stopped; the
++    /// caller then submits the job instead. The slot frees when the returned
++    /// retirement retires or drops, as for a job a worker runs.
++    pub(crate) fn try_reserve_active(&self) -> Option<JobRetirement<T>> {
++        let mut state = self
++            .inner
++            .state
++            .lock()
++            .expect("fixed executor state mutex poisoned");
++        if state.stopping || state.outstanding >= self.inner.workers {
++            return None;
++        }
++        state.outstanding += 1;
++        drop(state);
++        Some(JobRetirement::new(Arc::clone(&self.inner), Runner::Caller))
++    }
++
+     /// Remove a job which was admitted as queued but has reached its caller's
+     /// deadline. `None` means a worker already claimed it.
+     pub(crate) fn cancel_queued(&self, ticket: QueueTicket) -> Option<T> {
+@@ -250,10 +283,15 @@
+                 .lock()
+                 .expect("fixed executor state mutex poisoned");
+             loop {
+-                if let Some(entry) = state.queue.pop_front() {
+-                    break entry.job;
++                // Jobs that callers run take active slots without a worker,
++                // so an idle worker may still have to wait for a slot.
++                let active = state.outstanding - state.queue.len();
++                if active < inner.workers {
++                    if let Some(entry) = state.queue.pop_front() {
++                        break entry.job;
++                    }
+                 }
+-                if state.stopping {
++                if state.stopping && state.queue.is_empty() {
+                     return;
+                 }
+                 state = inner
+@@ -262,11 +300,11 @@
+                     .expect("fixed executor state mutex poisoned");
+             }
+         };
+-        (inner.execute)(job, JobRetirement::new(Arc::clone(&inner)));
++        (inner.execute)(job, JobRetirement::new(Arc::clone(&inner), Runner::Worker));
+     }
+ }
+ 
+-fn retire_job<T: Send + 'static>(inner: Arc<Inner<T>>) {
++fn retire_job<T: Send + 'static>(inner: Arc<Inner<T>>, runner: Runner) {
+     let mut state = inner
+         .state
+         .lock()
+@@ -276,6 +314,11 @@
+     if state.stopping && state.outstanding == 0 {
+         drop(state);
+         inner.available.notify_all();
++    } else if runner == Runner::Caller && !state.queue.is_empty() {
++        // A worker that finishes a job takes the next one itself; a
++        // caller's slot has no worker, so wake one.
++        drop(state);
++        inner.available.notify_one();
+     }
+ }
+ 
+@@ -340,6 +383,44 @@
+     }
+ 
+     #[test]
++    fn a_caller_run_job_shares_the_active_capacity() {
++        let executor = FixedExecutor::new("reserve-test", 1, 1, run_blocking).unwrap();
++        let handle = executor.handle();
++        let started = Arc::new(Barrier::new(2));
++        let release = Arc::new(Barrier::new(2));
++        let completed = Arc::new(AtomicUsize::new(0));
++        let job = || BlockingJob {
++            started: Arc::clone(&started),
++            release: Arc::clone(&release),
++            completed: Arc::clone(&completed),
++        };
++
++        let reserved = handle.try_reserve_active().expect("an idle worker's slot");
++        assert_eq!(handle.outstanding(), 1);
++        assert!(handle.try_reserve_active().is_none());
++        // The reserved slot counts: the next job waits, then the one after
++        // that is refused.
++        let waiting = handle.try_submit(|_| job()).unwrap();
++        assert_eq!(waiting.class, AdmissionClass::Queued);
++        assert_eq!(handle.try_submit(|_| job()), Err(SubmitError::Full));
++
++        reserved.retire();
++        started.wait();
++        release.wait();
++        while completed.load(Ordering::Acquire) != 1 {
++            std::thread::yield_now();
++        }
++        while handle.outstanding() != 0 {
++            std::thread::yield_now();
++        }
++        drop(handle.try_reserve_active().expect("the slot is free again"));
++        assert_eq!(handle.outstanding(), 0);
++        handle.stop_admission();
++        assert!(handle.try_reserve_active().is_none());
++        executor.shutdown();
++    }
++
++    #[test]
+     fn zero_waiting_capacity_is_retired_before_completion_is_published() {
+         struct PublishingJob(mpsc::Sender<()>);
+ 
+--- a/src/shutdown.rs
++++ b/src/shutdown.rs
+@@ -2,6 +2,7 @@
+ 
+ #![allow(dead_code)] // Fully wired into the server after Roc ABI regeneration.
+ 
++use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, Mutex};
+ use tokio::sync::{watch, Notify};
+ 
+@@ -141,6 +142,7 @@
+         count.active += 1;
+         Some(ActiveRequest {
+             tracker: self.clone(),
++            released: AtomicBool::new(false),
+         })
+     }
+ 
+@@ -180,10 +182,20 @@
+ 
+ pub(crate) struct ActiveRequest {
+     tracker: RequestTracker,
++    released: AtomicBool,
+ }
+ 
+-impl Drop for ActiveRequest {
+-    fn drop(&mut self) {
++impl ActiveRequest {
++    /// Stop counting this request now, though references to it remain. A
++    /// crashed Roc call uses it: the frames that hold those references never
++    /// return.
++    pub(crate) fn release(&self) {
++        if !self.released.swap(true, Ordering::AcqRel) {
++            self.finish();
++        }
++    }
++
++    fn finish(&self) {
+         let mut count = self
+             .tracker
+             .inner
+@@ -198,12 +210,37 @@
+     }
+ }
+ 
++impl Drop for ActiveRequest {
++    fn drop(&mut self) {
++        self.release();
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+     use std::time::Duration;
+ 
+     #[tokio::test]
++    async fn a_released_request_stops_counting_once() {
++        let tracker = RequestTracker::new();
++        let first = Arc::new(tracker.begin().unwrap());
++        let second = tracker.begin().unwrap();
++        let held = Arc::clone(&first);
++        first.release();
++        first.release();
++        assert_eq!(tracker.active(), 1);
++        drop(first);
++        drop(held);
++        assert_eq!(tracker.active(), 1);
++        drop(second);
++        tracker.begin_draining();
++        tokio::time::timeout(Duration::from_secs(1), tracker.wait_for_idle())
++            .await
++            .expect("a released request still counted");
++    }
++
++    #[tokio::test]
+     async fn first_shutdown_reason_wins() {
+         let shutdown = ShutdownController::new();
+         assert_eq!(
+--- a/src/sqlite.rs
++++ b/src/sqlite.rs
+@@ -1316,38 +1316,40 @@
+     journal_mode: i64,
+     synchronous: i64,
+ ) -> SqliteHostOpenResult {
+-    let roc_host = roc_host();
+-    let path = match sqlite_path_from_raw(path, roc_host) {
+-        Ok(path) => path,
+-        Err((code, message)) => {
+-            return try_sqlite_open_err(sqlite_error(code, &message, roc_host));
+-        }
+-    };
+-    let (size, config) = match validate_pool_config(
+-        max_connections,
+-        acquire_timeout_ms,
+-        busy_timeout_ms,
+-        max_cached_statements,
+-        journal_mode,
+-        synchronous,
+-    ) {
+-        Ok(config) => config,
+-        Err(message) => {
+-            return try_sqlite_open_err(sqlite_error(
+-                libsqlite3_sys::SQLITE_MISUSE,
+-                message,
+-                roc_host,
+-            ));
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let path = match sqlite_path_from_raw(path, roc_host) {
++            Ok(path) => path,
++            Err((code, message)) => {
++                return try_sqlite_open_err(sqlite_error(code, &message, roc_host));
++            }
++        };
++        let (size, config) = match validate_pool_config(
++            max_connections,
++            acquire_timeout_ms,
++            busy_timeout_ms,
++            max_cached_statements,
++            journal_mode,
++            synchronous,
++        ) {
++            Ok(config) => config,
++            Err(message) => {
++                return try_sqlite_open_err(sqlite_error(
++                    libsqlite3_sys::SQLITE_MISUSE,
++                    message,
++                    roc_host,
++                ));
++            }
++        };
++        let reservation = match reserve_or_error(sqlite_databases(), "database", roc_host) {
++            Ok(reservation) => reservation,
++            Err(error) => return try_sqlite_open_err(error),
++        };
++        match DatabasePool::open(&path, size, config) {
++            Ok(pool) => try_sqlite_open_ok(reservation.insert(pool)),
++            Err((code, message)) => try_sqlite_open_err(sqlite_error(code, &message, roc_host)),
+         }
+-    };
+-    let reservation = match reserve_or_error(sqlite_databases(), "database", roc_host) {
+-        Ok(reservation) => reservation,
+-        Err(error) => return try_sqlite_open_err(error),
+-    };
+-    match DatabasePool::open(&path, size, config) {
+-        Ok(pool) => try_sqlite_open_ok(reservation.insert(pool)),
+-        Err((code, message)) => try_sqlite_open_err(sqlite_error(code, &message, roc_host)),
+-    }
++    })
+ }
+ 
+ #[no_mangle]
+@@ -1355,12 +1357,14 @@
+     database_handle: *mut u64,
+     query: RocStr,
+ ) -> SqliteHostPrepareResult {
+-    let roc_host = roc_host();
+-    let query_string: Arc<str> = Arc::from(query.as_str());
+-    unsafe {
+-        query.decref(roc_host);
+-    }
+-    hosted_sqlite_prepare_inner(database_handle, query_string, roc_host)
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let query_string: Arc<str> = Arc::from(query.as_str());
++        unsafe {
++            query.decref(roc_host);
++        }
++        hosted_sqlite_prepare_inner(database_handle, query_string, roc_host)
++    })
+ }
+ 
+ fn hosted_sqlite_prepare_inner(
+@@ -1403,20 +1407,22 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_sqlite_columns(handle: *mut u64) -> SqliteHostColumnsResult {
+-    let roc_host = roc_host();
+-    let columns = match unsafe { sqlite_stmt_ref(handle) } {
+-        Ok(statement) => Arc::clone(&statement.columns),
+-        Err(_) => {
+-            release_resource_handle(handle, roc_host);
+-            return try_sqlite_columns_err(sqlite_resource_unavailable("statement", roc_host));
+-        }
+-    };
+-    release_resource_handle(handle, roc_host);
+-    let roc_columns: Vec<_> = columns
+-        .iter()
+-        .map(|name| RocStr::from_str(name, roc_host))
+-        .collect();
+-    try_sqlite_columns_ok(unsafe { RocList::from_slice(&roc_columns, roc_host) })
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let columns = match unsafe { sqlite_stmt_ref(handle) } {
++            Ok(statement) => Arc::clone(&statement.columns),
++            Err(_) => {
++                release_resource_handle(handle, roc_host);
++                return try_sqlite_columns_err(sqlite_resource_unavailable("statement", roc_host));
++            }
++        };
++        release_resource_handle(handle, roc_host);
++        let roc_columns: Vec<_> = columns
++            .iter()
++            .map(|name| RocStr::from_str(name, roc_host))
++            .collect();
++        try_sqlite_columns_ok(unsafe { RocList::from_slice(&roc_columns, roc_host) })
++    })
+ }
+ 
+ fn configure_deadline(
+@@ -1555,41 +1561,43 @@
+     bindings: RocList<SqliteBindings>,
+     timeout_ms: u64,
+ ) -> SqliteHostStartResult {
+-    let roc_host = roc_host();
+-    let (source, query) = match unsafe { sqlite_stmt_ref(statement_handle) } {
+-        Ok(statement) => (statement.source.clone(), Arc::clone(&statement.query)),
+-        Err(_) => {
+-            release_resource_handle(statement_handle, roc_host);
+-            release_bindings(&bindings, roc_host);
+-            return try_sqlite_start_err(sqlite_resource_unavailable("statement", roc_host));
+-        }
+-    };
+-    release_resource_handle(statement_handle, roc_host);
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let (source, query) = match unsafe { sqlite_stmt_ref(statement_handle) } {
++            Ok(statement) => (statement.source.clone(), Arc::clone(&statement.query)),
++            Err(_) => {
++                release_resource_handle(statement_handle, roc_host);
++                release_bindings(&bindings, roc_host);
++                return try_sqlite_start_err(sqlite_resource_unavailable("statement", roc_host));
++            }
++        };
++        release_resource_handle(statement_handle, roc_host);
+ 
+-    let reservation = match reserve_or_error(sqlite_executions(), "execution", roc_host) {
+-        Ok(reservation) => reservation,
+-        Err(error) => {
+-            release_bindings(&bindings, roc_host);
+-            return try_sqlite_start_err(error);
+-        }
+-    };
+-    let execution = match source {
+-        StatementSource::Pool(pool) => {
+-            start_pooled_execution(pool, query, bindings.as_slice(), timeout_ms, roc_host)
++        let reservation = match reserve_or_error(sqlite_executions(), "execution", roc_host) {
++            Ok(reservation) => reservation,
++            Err(error) => {
++                release_bindings(&bindings, roc_host);
++                return try_sqlite_start_err(error);
++            }
++        };
++        let execution = match source {
++            StatementSource::Pool(pool) => {
++                start_pooled_execution(pool, query, bindings.as_slice(), timeout_ms, roc_host)
++            }
++            StatementSource::Transaction(transaction) => start_transaction_execution(
++                transaction,
++                query,
++                bindings.as_slice(),
++                timeout_ms,
++                roc_host,
++            ),
++        };
++        release_bindings(&bindings, roc_host);
++        match execution {
++            Ok(execution) => try_sqlite_start_ok(reservation.insert(Mutex::new(execution))),
++            Err(error) => try_sqlite_start_err(error),
+         }
+-        StatementSource::Transaction(transaction) => start_transaction_execution(
+-            transaction,
+-            query,
+-            bindings.as_slice(),
+-            timeout_ms,
+-            roc_host,
+-        ),
+-    };
+-    release_bindings(&bindings, roc_host);
+-    match execution {
+-        Ok(execution) => try_sqlite_start_ok(reservation.insert(Mutex::new(execution))),
+-        Err(error) => try_sqlite_start_err(error),
+-    }
++    })
+ }
+ 
+ #[no_mangle]
+@@ -1598,56 +1606,58 @@
+     max_bytes: u64,
+     allow_row: bool,
+ ) -> SqliteHostNextRowResult {
+-    let roc_host = roc_host();
+-    let result = match unsafe { sqlite_exec_ref(handle) } {
+-        Ok(execution) => {
+-            let execution = lock_unpoisoned(execution);
+-            let step = unsafe { libsqlite3_sys::sqlite3_step(execution.statement()) };
+-            if step == libsqlite3_sys::SQLITE_DONE {
+-                sqlite_next_done()
+-            } else if step != libsqlite3_sys::SQLITE_ROW {
+-                if step == libsqlite3_sys::SQLITE_INTERRUPT && execution.timed_out() {
+-                    try_sqlite_next_err(sqlite_error(
+-                        HOST_QUERY_TIMED_OUT,
+-                        "SQLite query deadline exceeded",
+-                        roc_host,
+-                    ))
+-                } else {
+-                    try_sqlite_next_err(sqlite_error_from_connection(
+-                        execution.connection(),
+-                        step,
+-                        roc_host,
+-                    ))
+-                }
+-            } else if !allow_row {
+-                sqlite_next_row_limit_exceeded()
+-            } else {
+-                let statement = execution.statement();
+-                let count =
+-                    unsafe { libsqlite3_sys::sqlite3_column_count(statement) }.max(0) as usize;
+-                let mut bytes = 0_u64;
+-                for index in 0..count {
+-                    bytes = bytes.saturating_add(unsafe {
+-                        sqlite_column_materialized_size(statement, index as c_int)
+-                    });
+-                }
+-                if bytes > max_bytes {
+-                    sqlite_next_result_too_large()
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = match unsafe { sqlite_exec_ref(handle) } {
++            Ok(execution) => {
++                let execution = lock_unpoisoned(execution);
++                let step = unsafe { libsqlite3_sys::sqlite3_step(execution.statement()) };
++                if step == libsqlite3_sys::SQLITE_DONE {
++                    sqlite_next_done()
++                } else if step != libsqlite3_sys::SQLITE_ROW {
++                    if step == libsqlite3_sys::SQLITE_INTERRUPT && execution.timed_out() {
++                        try_sqlite_next_err(sqlite_error(
++                            HOST_QUERY_TIMED_OUT,
++                            "SQLite query deadline exceeded",
++                            roc_host,
++                        ))
++                    } else {
++                        try_sqlite_next_err(sqlite_error_from_connection(
++                            execution.connection(),
++                            step,
++                            roc_host,
++                        ))
++                    }
++                } else if !allow_row {
++                    sqlite_next_row_limit_exceeded()
+                 } else {
+-                    let mut values = Vec::with_capacity(count);
++                    let statement = execution.statement();
++                    let count =
++                        unsafe { libsqlite3_sys::sqlite3_column_count(statement) }.max(0) as usize;
++                    let mut bytes = 0_u64;
+                     for index in 0..count {
+-                        values.push(unsafe {
+-                            materialize_sqlite_column(statement, index as c_int, roc_host)
++                        bytes = bytes.saturating_add(unsafe {
++                            sqlite_column_materialized_size(statement, index as c_int)
+                         });
+                     }
+-                    sqlite_next_row(unsafe { RocList::from_slice(&values, roc_host) }, bytes)
++                    if bytes > max_bytes {
++                        sqlite_next_result_too_large()
++                    } else {
++                        let mut values = Vec::with_capacity(count);
++                        for index in 0..count {
++                            values.push(unsafe {
++                                materialize_sqlite_column(statement, index as c_int, roc_host)
++                            });
++                        }
++                        sqlite_next_row(unsafe { RocList::from_slice(&values, roc_host) }, bytes)
++                    }
+                 }
+             }
+-        }
+-        Err(_) => try_sqlite_next_err(sqlite_resource_unavailable("execution", roc_host)),
+-    };
+-    release_resource_handle(handle, roc_host);
+-    result
++            Err(_) => try_sqlite_next_err(sqlite_resource_unavailable("execution", roc_host)),
++        };
++        release_resource_handle(handle, roc_host);
++        result
++    })
+ }
+ 
+ #[no_mangle]
+@@ -1655,56 +1665,58 @@
+     database_handle: *mut u64,
+     mode: i64,
+ ) -> SqliteHostBeginResult {
+-    let roc_host = roc_host();
+-    let pool = match unsafe { sqlite_db_ref(database_handle) } {
+-        Ok(pool) => Arc::clone(pool),
+-        Err(_) => {
+-            release_resource_handle(database_handle, roc_host);
+-            return try_sqlite_begin_err(sqlite_resource_unavailable("database", roc_host));
+-        }
+-    };
+-    release_resource_handle(database_handle, roc_host);
+-    let reservation = match reserve_or_error(sqlite_transactions(), "transaction", roc_host) {
+-        Ok(reservation) => reservation,
+-        Err(error) => return try_sqlite_begin_err(error),
+-    };
+-    let mut connection = match pool.acquire() {
+-        Ok(connection) => connection,
+-        Err(PoolAcquireError::Saturated) => {
+-            return try_sqlite_begin_err(sqlite_error(
+-                HOST_POOL_SATURATED,
+-                "SQLite connection pool is saturated",
+-                roc_host,
+-            ));
+-        }
+-    };
+-    let begin_sql = match mode {
+-        0 => "BEGIN DEFERRED;",
+-        1 => "BEGIN IMMEDIATE;",
+-        2 => "BEGIN EXCLUSIVE;",
+-        _ => {
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let pool = match unsafe { sqlite_db_ref(database_handle) } {
++            Ok(pool) => Arc::clone(pool),
++            Err(_) => {
++                release_resource_handle(database_handle, roc_host);
++                return try_sqlite_begin_err(sqlite_resource_unavailable("database", roc_host));
++            }
++        };
++        release_resource_handle(database_handle, roc_host);
++        let reservation = match reserve_or_error(sqlite_transactions(), "transaction", roc_host) {
++            Ok(reservation) => reservation,
++            Err(error) => return try_sqlite_begin_err(error),
++        };
++        let mut connection = match pool.acquire() {
++            Ok(connection) => connection,
++            Err(PoolAcquireError::Saturated) => {
++                return try_sqlite_begin_err(sqlite_error(
++                    HOST_POOL_SATURATED,
++                    "SQLite connection pool is saturated",
++                    roc_host,
++                ));
++            }
++        };
++        let begin_sql = match mode {
++            0 => "BEGIN DEFERRED;",
++            1 => "BEGIN IMMEDIATE;",
++            2 => "BEGIN EXCLUSIVE;",
++            _ => {
++                pool.release(connection);
++                return try_sqlite_begin_err(sqlite_error(
++                    libsqlite3_sys::SQLITE_MISUSE,
++                    "unknown SQLite transaction mode",
++                    roc_host,
++                ));
++            }
++        };
++        if let Err((code, message)) = connection.execute_control(begin_sql) {
+             pool.release(connection);
+-            return try_sqlite_begin_err(sqlite_error(
+-                libsqlite3_sys::SQLITE_MISUSE,
+-                "unknown SQLite transaction mode",
+-                roc_host,
+-            ));
++            return try_sqlite_begin_err(sqlite_error(code, &message, roc_host));
+         }
+-    };
+-    if let Err((code, message)) = connection.execute_control(begin_sql) {
+-        pool.release(connection);
+-        return try_sqlite_begin_err(sqlite_error(code, &message, roc_host));
+-    }
+-    let transaction = Arc::new(TransactionShared {
+-        pool,
+-        state: Mutex::new(TransactionState {
+-            connection: Some(connection),
+-            active_execution: None,
+-            next_execution: 1,
+-            finished: false,
+-        }),
+-    });
+-    try_sqlite_begin_ok(reservation.insert(transaction))
++        let transaction = Arc::new(TransactionShared {
++            pool,
++            state: Mutex::new(TransactionState {
++                connection: Some(connection),
++                active_execution: None,
++                next_execution: 1,
++                finished: false,
++            }),
++        });
++        try_sqlite_begin_ok(reservation.insert(transaction))
++    })
+ }
+ 
+ #[no_mangle]
+@@ -1712,24 +1724,29 @@
+     transaction_handle: *mut u64,
+     query: RocStr,
+ ) -> SqliteHostPrepareResult {
+-    let roc_host = roc_host();
+-    let query_string: Arc<str> = Arc::from(query.as_str());
+-    unsafe {
+-        query.decref(roc_host);
+-    }
+-    let transaction = match unsafe { sqlite_txn_ref(transaction_handle) } {
+-        Ok(transaction) => Arc::clone(transaction),
+-        Err(_) => {
+-            release_resource_handle(transaction_handle, roc_host);
+-            return try_sqlite_prepare_err(sqlite_resource_unavailable("transaction", roc_host));
+-        }
+-    };
+-    release_resource_handle(transaction_handle, roc_host);
+-    prepare_logical_statement(
+-        StatementSource::Transaction(transaction),
+-        query_string,
+-        roc_host,
+-    )
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let query_string: Arc<str> = Arc::from(query.as_str());
++        unsafe {
++            query.decref(roc_host);
++        }
++        let transaction = match unsafe { sqlite_txn_ref(transaction_handle) } {
++            Ok(transaction) => Arc::clone(transaction),
++            Err(_) => {
++                release_resource_handle(transaction_handle, roc_host);
++                return try_sqlite_prepare_err(sqlite_resource_unavailable(
++                    "transaction",
++                    roc_host,
++                ));
++            }
++        };
++        release_resource_handle(transaction_handle, roc_host);
++        prepare_logical_statement(
++            StatementSource::Transaction(transaction),
++            query_string,
++            roc_host,
++        )
++    })
+ }
+ 
+ #[no_mangle]
+@@ -1737,47 +1754,49 @@
+     transaction_handle: *mut u64,
+     commit: bool,
+ ) -> SqliteHostTxnFinishResult {
+-    let roc_host = roc_host();
+-    let transaction = match unsafe { sqlite_txn_ref(transaction_handle) } {
+-        Ok(transaction) => Arc::clone(transaction),
+-        Err(_) => {
+-            release_resource_handle(transaction_handle, roc_host);
+-            return try_sqlite_finish_err(sqlite_resource_unavailable("transaction", roc_host));
+-        }
+-    };
+-    release_resource_handle(transaction_handle, roc_host);
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let transaction = match unsafe { sqlite_txn_ref(transaction_handle) } {
++            Ok(transaction) => Arc::clone(transaction),
++            Err(_) => {
++                release_resource_handle(transaction_handle, roc_host);
++                return try_sqlite_finish_err(sqlite_resource_unavailable("transaction", roc_host));
++            }
++        };
++        release_resource_handle(transaction_handle, roc_host);
+ 
+-    let mut state = lock_unpoisoned(&transaction.state);
+-    if state.finished || state.connection.is_none() {
+-        return try_sqlite_finish_err(sqlite_error(
+-            HOST_TRANSACTION_FINISHED,
+-            "SQLite transaction has finished",
+-            roc_host,
+-        ));
+-    }
+-    if state.active_execution.is_some() {
+-        return try_sqlite_finish_err(sqlite_error(
+-            HOST_CONCURRENT_TRANSACTION_USE,
+-            "SQLite transaction still has an active execution",
+-            roc_host,
+-        ));
+-    }
+-    let sql = if commit { "COMMIT;" } else { "ROLLBACK;" };
+-    let connection = state
+-        .connection
+-        .as_mut()
+-        .expect("unfinished transaction owns a connection");
+-    if let Err((code, message)) = connection.execute_control(sql) {
+-        return try_sqlite_finish_err(sqlite_error(code, &message, roc_host));
+-    }
+-    state.finished = true;
+-    let connection = state
+-        .connection
+-        .take()
+-        .expect("finished transaction returns its connection");
+-    drop(state);
+-    transaction.pool.release(connection);
+-    try_sqlite_finish_ok()
++        let mut state = lock_unpoisoned(&transaction.state);
++        if state.finished || state.connection.is_none() {
++            return try_sqlite_finish_err(sqlite_error(
++                HOST_TRANSACTION_FINISHED,
++                "SQLite transaction has finished",
++                roc_host,
++            ));
++        }
++        if state.active_execution.is_some() {
++            return try_sqlite_finish_err(sqlite_error(
++                HOST_CONCURRENT_TRANSACTION_USE,
++                "SQLite transaction still has an active execution",
++                roc_host,
++            ));
++        }
++        let sql = if commit { "COMMIT;" } else { "ROLLBACK;" };
++        let connection = state
++            .connection
++            .as_mut()
++            .expect("unfinished transaction owns a connection");
++        if let Err((code, message)) = connection.execute_control(sql) {
++            return try_sqlite_finish_err(sqlite_error(code, &message, roc_host));
++        }
++        state.finished = true;
++        let connection = state
++            .connection
++            .take()
++            .expect("finished transaction returns its connection");
++        drop(state);
++        transaction.pool.release(connection);
++        try_sqlite_finish_ok()
++    })
+ }
+ 
+ #[cfg(test)]
+--- a/src/stdio.rs
++++ b/src/stdio.rs
+@@ -75,94 +75,106 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_stdout_line(message: RocStr) -> StdoutUnitResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        let mut stdout = io::stdout().lock();
+-        writeln!(stdout, "{}", message.as_str())
+-    };
+-    unsafe { message.decref(roc_host) };
+-
+-    match result {
+-        Ok(()) => try_stdout_unit_ok(),
+-        Err(error) => try_stdout_unit_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            let mut stdout = io::stdout().lock();
++            writeln!(stdout, "{}", message.as_str())
++        };
++        unsafe { message.decref(roc_host) };
++
++        match result {
++            Ok(()) => try_stdout_unit_ok(),
++            Err(error) => try_stdout_unit_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_stdout_write(message: RocStr) -> StdoutUnitResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        let mut stdout = io::stdout().lock();
+-        write!(stdout, "{}", message.as_str()).and_then(|()| stdout.flush())
+-    };
+-    unsafe { message.decref(roc_host) };
+-
+-    match result {
+-        Ok(()) => try_stdout_unit_ok(),
+-        Err(error) => try_stdout_unit_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            let mut stdout = io::stdout().lock();
++            write!(stdout, "{}", message.as_str()).and_then(|()| stdout.flush())
++        };
++        unsafe { message.decref(roc_host) };
++
++        match result {
++            Ok(()) => try_stdout_unit_ok(),
++            Err(error) => try_stdout_unit_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_stdout_write_bytes(bytes: RocListWith<u8, false>) -> StdoutBytesResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        let mut stdout = io::stdout().lock();
+-        stdout
+-            .write_all(bytes.as_slice())
+-            .and_then(|()| stdout.flush())
+-    };
+-    unsafe { bytes.decref(roc_host) };
+-
+-    match result {
+-        Ok(()) => try_stdout_bytes_ok(),
+-        Err(error) => try_stdout_bytes_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            let mut stdout = io::stdout().lock();
++            stdout
++                .write_all(bytes.as_slice())
++                .and_then(|()| stdout.flush())
++        };
++        unsafe { bytes.decref(roc_host) };
++
++        match result {
++            Ok(()) => try_stdout_bytes_ok(),
++            Err(error) => try_stdout_bytes_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_stderr_line(message: RocStr) -> StderrUnitResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        let mut stderr = io::stderr().lock();
+-        writeln!(stderr, "{}", message.as_str())
+-    };
+-    unsafe { message.decref(roc_host) };
+-
+-    match result {
+-        Ok(()) => try_stderr_unit_ok(),
+-        Err(error) => try_stderr_unit_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            let mut stderr = io::stderr().lock();
++            writeln!(stderr, "{}", message.as_str())
++        };
++        unsafe { message.decref(roc_host) };
++
++        match result {
++            Ok(()) => try_stderr_unit_ok(),
++            Err(error) => try_stderr_unit_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_stderr_write(message: RocStr) -> StderrUnitResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        let mut stderr = io::stderr().lock();
+-        write!(stderr, "{}", message.as_str()).and_then(|()| stderr.flush())
+-    };
+-    unsafe { message.decref(roc_host) };
+-
+-    match result {
+-        Ok(()) => try_stderr_unit_ok(),
+-        Err(error) => try_stderr_unit_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            let mut stderr = io::stderr().lock();
++            write!(stderr, "{}", message.as_str()).and_then(|()| stderr.flush())
++        };
++        unsafe { message.decref(roc_host) };
++
++        match result {
++            Ok(()) => try_stderr_unit_ok(),
++            Err(error) => try_stderr_unit_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_stderr_write_bytes(bytes: RocListWith<u8, false>) -> StderrBytesResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        let mut stderr = io::stderr().lock();
+-        stderr
+-            .write_all(bytes.as_slice())
+-            .and_then(|()| stderr.flush())
+-    };
+-    unsafe { bytes.decref(roc_host) };
+-
+-    match result {
+-        Ok(()) => try_stderr_bytes_ok(),
+-        Err(error) => try_stderr_bytes_err(io_err_from_io(&error, roc_host)),
+-    }
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            let mut stderr = io::stderr().lock();
++            stderr
++                .write_all(bytes.as_slice())
++                .and_then(|()| stderr.flush())
++        };
++        unsafe { bytes.decref(roc_host) };
++
++        match result {
++            Ok(()) => try_stderr_bytes_ok(),
++            Err(error) => try_stderr_bytes_err(io_err_from_io(&error, roc_host)),
++        }
++    })
+ }
+--- a/src/tcp.rs
++++ b/src/tcp.rs
+@@ -334,23 +334,25 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_tcp_connect(host: RocStr, port: u16) -> TcpHostConnectResult {
+-    let roc_host = roc_host();
+-    let host_string = host.as_str().to_owned();
+-    unsafe { host.decref(roc_host) };
+-
+-    let reservation = match reserve_tcp_stream() {
+-        Ok(reservation) => reservation,
+-        Err(ReserveError::Capacity) => {
+-            return try_tcp_connect_err(RocStr::from_str("StreamCapacityExhausted", roc_host));
+-        }
+-    };
+-    match connect_with_timeout(&host_string, port) {
+-        Ok(stream) => {
+-            let handle = reservation.insert(Mutex::new(BufReader::new(stream)));
+-            try_tcp_connect_ok(handle)
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let host_string = host.as_str().to_owned();
++        unsafe { host.decref(roc_host) };
++
++        let reservation = match reserve_tcp_stream() {
++            Ok(reservation) => reservation,
++            Err(ReserveError::Capacity) => {
++                return try_tcp_connect_err(RocStr::from_str("StreamCapacityExhausted", roc_host));
++            }
++        };
++        match connect_with_timeout(&host_string, port) {
++            Ok(stream) => {
++                let handle = reservation.insert(Mutex::new(BufReader::new(stream)));
++                try_tcp_connect_ok(handle)
++            }
++            Err(err) => try_tcp_connect_err(to_tcp_connect_err(err, roc_host)),
+         }
+-        Err(err) => try_tcp_connect_err(to_tcp_connect_err(err, roc_host)),
+-    }
++    })
+ }
+ 
+ #[no_mangle]
+@@ -358,18 +360,114 @@
+     handle: *mut u64,
+     bytes_to_read: u64,
+ ) -> TcpHostReadUpToResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        if bytes_to_read > MAX_MATERIALIZED_TCP_BYTES {
+-            try_tcp_read_err(tcp_read_limit_exceeded(roc_host))
+-        } else {
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            if bytes_to_read > MAX_MATERIALIZED_TCP_BYTES {
++                try_tcp_read_err(tcp_read_limit_exceeded(roc_host))
++            } else {
++                match unsafe { tcp_stream_ref(handle) } {
++                    Ok(stream) => match try_lock(stream) {
++                        Ok(mut stream) => match tcp_read_up_to_impl(&mut stream, bytes_to_read) {
++                            Ok(received) => try_tcp_read_ok(unsafe {
++                                RocListWith::<u8, false>::from_slice(&received, roc_host)
++                            }),
++                            Err(err) => try_tcp_read_err(to_tcp_stream_err(err, roc_host)),
++                        },
++                        Err(CapabilityLockError::Busy) => {
++                            try_tcp_read_err(tcp_stream_busy(roc_host))
++                        }
++                        Err(CapabilityLockError::Poisoned) => {
++                            try_tcp_read_err(tcp_stream_unavailable(roc_host))
++                        }
++                    },
++                    Err(_) => try_tcp_read_err(tcp_stream_unavailable(roc_host)),
++                }
++            }
++        };
++        release_tcp_stream(handle, roc_host);
++        result
++    })
++}
++
++#[no_mangle]
++pub extern "C" fn hosted_tcp_read_exactly(
++    handle: *mut u64,
++    bytes_to_read: u64,
++) -> TcpHostReadExactlyResult {
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
++            if bytes_to_read > MAX_MATERIALIZED_TCP_BYTES {
++                try_tcp_read_err(tcp_read_limit_exceeded(roc_host))
++            } else {
++                match unsafe { tcp_stream_ref(handle) } {
++                    Ok(stream) => match try_lock(stream) {
++                        Ok(mut stream) => {
++                            let mut buffer = Vec::with_capacity(bytes_to_read as usize);
++                            let mut chunk = [0_u8; 64 * 1024];
++                            let deadline = Instant::now() + TCP_OPERATION_TIMEOUT;
++                            let read_result = (|| -> io::Result<()> {
++                                while buffer.len() as u64 != bytes_to_read {
++                                    stream
++                                        .get_mut()
++                                        .set_read_timeout(Some(remaining_timeout(deadline)?))?;
++                                    let remaining = (bytes_to_read - buffer.len() as u64) as usize;
++                                    let chunk_bytes = remaining.min(chunk.len());
++                                    let read = stream.read(&mut chunk[..chunk_bytes])?;
++                                    if read == 0 {
++                                        return Err(io::Error::new(
++                                            io::ErrorKind::UnexpectedEof,
++                                            "TCP stream ended before the requested byte count",
++                                        ));
++                                    }
++                                    buffer.extend_from_slice(&chunk[..read]);
++                                }
++                                Ok(())
++                            })();
++                            match read_result {
++                                Ok(()) => try_tcp_read_ok(unsafe {
++                                    RocListWith::<u8, false>::from_slice(&buffer, roc_host)
++                                }),
++                                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
++                                    try_tcp_read_err(RocStr::from_str("UnexpectedEof", roc_host))
++                                }
++                                Err(error) => try_tcp_read_err(to_tcp_stream_err(error, roc_host)),
++                            }
++                        }
++                        Err(CapabilityLockError::Busy) => {
++                            try_tcp_read_err(tcp_stream_busy(roc_host))
++                        }
++                        Err(CapabilityLockError::Poisoned) => {
++                            try_tcp_read_err(tcp_stream_unavailable(roc_host))
++                        }
++                    },
++                    Err(_) => try_tcp_read_err(tcp_stream_unavailable(roc_host)),
++                }
++            }
++        };
++        release_tcp_stream(handle, roc_host);
++        result
++    })
++}
++
++#[no_mangle]
++pub extern "C" fn hosted_tcp_read_until(handle: *mut u64, byte: u8) -> TcpHostReadUntilResult {
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
+             match unsafe { tcp_stream_ref(handle) } {
+                 Ok(stream) => match try_lock(stream) {
+-                    Ok(mut stream) => match tcp_read_up_to_impl(&mut stream, bytes_to_read) {
+-                        Ok(received) => try_tcp_read_ok(unsafe {
+-                            RocListWith::<u8, false>::from_slice(&received, roc_host)
++                    Ok(mut stream) => match tcp_read_until_impl(&mut stream, byte) {
++                        Ok(buffer) => try_tcp_read_ok(unsafe {
++                            RocListWith::<u8, false>::from_slice(&buffer, roc_host)
+                         }),
+-                        Err(err) => try_tcp_read_err(to_tcp_stream_err(err, roc_host)),
++                        Err(ReadUntilError::TooLarge) => {
++                            try_tcp_read_err(tcp_read_limit_exceeded(roc_host))
++                        }
++                        Err(ReadUntilError::Io(err)) => {
++                            try_tcp_read_err(to_tcp_stream_err(err, roc_host))
++                        }
+                     },
+                     Err(CapabilityLockError::Busy) => try_tcp_read_err(tcp_stream_busy(roc_host)),
+                     Err(CapabilityLockError::Poisoned) => {
+@@ -378,142 +476,58 @@
+                 },
+                 Err(_) => try_tcp_read_err(tcp_stream_unavailable(roc_host)),
+             }
+-        }
+-    };
+-    release_tcp_stream(handle, roc_host);
+-    result
++        };
++        release_tcp_stream(handle, roc_host);
++        result
++    })
+ }
+ 
+ #[no_mangle]
+-pub extern "C" fn hosted_tcp_read_exactly(
++pub extern "C" fn hosted_tcp_write(
+     handle: *mut u64,
+-    bytes_to_read: u64,
+-) -> TcpHostReadExactlyResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        if bytes_to_read > MAX_MATERIALIZED_TCP_BYTES {
+-            try_tcp_read_err(tcp_read_limit_exceeded(roc_host))
+-        } else {
++    msg: RocListWith<u8, false>,
++) -> TcpHostWriteResult {
++    crate::inline::blocking(|| {
++        let roc_host = roc_host();
++        let result = {
+             match unsafe { tcp_stream_ref(handle) } {
+                 Ok(stream) => match try_lock(stream) {
+                     Ok(mut stream) => {
+-                        let mut buffer = Vec::with_capacity(bytes_to_read as usize);
+-                        let mut chunk = [0_u8; 64 * 1024];
+                         let deadline = Instant::now() + TCP_OPERATION_TIMEOUT;
+-                        let read_result = (|| -> io::Result<()> {
+-                            while buffer.len() as u64 != bytes_to_read {
++                        let mut written = 0;
++                        let write_result = (|| -> io::Result<()> {
++                            while written != msg.len() {
+                                 stream
+                                     .get_mut()
+-                                    .set_read_timeout(Some(remaining_timeout(deadline)?))?;
+-                                let remaining = (bytes_to_read - buffer.len() as u64) as usize;
+-                                let chunk_bytes = remaining.min(chunk.len());
+-                                let read = stream.read(&mut chunk[..chunk_bytes])?;
+-                                if read == 0 {
++                                    .set_write_timeout(Some(remaining_timeout(deadline)?))?;
++                                let count = stream.get_mut().write(&msg.as_slice()[written..])?;
++                                if count == 0 {
+                                     return Err(io::Error::new(
+-                                        io::ErrorKind::UnexpectedEof,
+-                                        "TCP stream ended before the requested byte count",
++                                        io::ErrorKind::WriteZero,
++                                        "failed to write the complete TCP message",
+                                     ));
+                                 }
+-                                buffer.extend_from_slice(&chunk[..read]);
++                                written += count;
+                             }
+                             Ok(())
+                         })();
+-                        match read_result {
+-                            Ok(()) => try_tcp_read_ok(unsafe {
+-                                RocListWith::<u8, false>::from_slice(&buffer, roc_host)
+-                            }),
+-                            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+-                                try_tcp_read_err(RocStr::from_str("UnexpectedEof", roc_host))
+-                            }
+-                            Err(error) => try_tcp_read_err(to_tcp_stream_err(error, roc_host)),
++                        match write_result {
++                            Ok(()) => try_tcp_write_ok(),
++                            Err(error) => try_tcp_write_err(to_tcp_stream_err(error, roc_host)),
+                         }
+                     }
+-                    Err(CapabilityLockError::Busy) => try_tcp_read_err(tcp_stream_busy(roc_host)),
++                    Err(CapabilityLockError::Busy) => try_tcp_write_err(tcp_stream_busy(roc_host)),
+                     Err(CapabilityLockError::Poisoned) => {
+-                        try_tcp_read_err(tcp_stream_unavailable(roc_host))
++                        try_tcp_write_err(tcp_stream_unavailable(roc_host))
+                     }
+                 },
+-                Err(_) => try_tcp_read_err(tcp_stream_unavailable(roc_host)),
++                Err(_) => try_tcp_write_err(tcp_stream_unavailable(roc_host)),
+             }
+-        }
+-    };
+-    release_tcp_stream(handle, roc_host);
+-    result
+-}
+-
+-#[no_mangle]
+-pub extern "C" fn hosted_tcp_read_until(handle: *mut u64, byte: u8) -> TcpHostReadUntilResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        match unsafe { tcp_stream_ref(handle) } {
+-            Ok(stream) => match try_lock(stream) {
+-                Ok(mut stream) => match tcp_read_until_impl(&mut stream, byte) {
+-                    Ok(buffer) => try_tcp_read_ok(unsafe {
+-                        RocListWith::<u8, false>::from_slice(&buffer, roc_host)
+-                    }),
+-                    Err(ReadUntilError::TooLarge) => {
+-                        try_tcp_read_err(tcp_read_limit_exceeded(roc_host))
+-                    }
+-                    Err(ReadUntilError::Io(err)) => {
+-                        try_tcp_read_err(to_tcp_stream_err(err, roc_host))
+-                    }
+-                },
+-                Err(CapabilityLockError::Busy) => try_tcp_read_err(tcp_stream_busy(roc_host)),
+-                Err(CapabilityLockError::Poisoned) => {
+-                    try_tcp_read_err(tcp_stream_unavailable(roc_host))
+-                }
+-            },
+-            Err(_) => try_tcp_read_err(tcp_stream_unavailable(roc_host)),
+-        }
+-    };
+-    release_tcp_stream(handle, roc_host);
+-    result
+-}
+-
+-#[no_mangle]
+-pub extern "C" fn hosted_tcp_write(
+-    handle: *mut u64,
+-    msg: RocListWith<u8, false>,
+-) -> TcpHostWriteResult {
+-    let roc_host = roc_host();
+-    let result = {
+-        match unsafe { tcp_stream_ref(handle) } {
+-            Ok(stream) => match try_lock(stream) {
+-                Ok(mut stream) => {
+-                    let deadline = Instant::now() + TCP_OPERATION_TIMEOUT;
+-                    let mut written = 0;
+-                    let write_result = (|| -> io::Result<()> {
+-                        while written != msg.len() {
+-                            stream
+-                                .get_mut()
+-                                .set_write_timeout(Some(remaining_timeout(deadline)?))?;
+-                            let count = stream.get_mut().write(&msg.as_slice()[written..])?;
+-                            if count == 0 {
+-                                return Err(io::Error::new(
+-                                    io::ErrorKind::WriteZero,
+-                                    "failed to write the complete TCP message",
+-                                ));
+-                            }
+-                            written += count;
+-                        }
+-                        Ok(())
+-                    })();
+-                    match write_result {
+-                        Ok(()) => try_tcp_write_ok(),
+-                        Err(error) => try_tcp_write_err(to_tcp_stream_err(error, roc_host)),
+-                    }
+-                }
+-                Err(CapabilityLockError::Busy) => try_tcp_write_err(tcp_stream_busy(roc_host)),
+-                Err(CapabilityLockError::Poisoned) => {
+-                    try_tcp_write_err(tcp_stream_unavailable(roc_host))
+-                }
+-            },
+-            Err(_) => try_tcp_write_err(tcp_stream_unavailable(roc_host)),
+-        }
+-    };
+-    unsafe { msg.decref(roc_host) };
+-    release_tcp_stream(handle, roc_host);
+-    result
++        };
++        unsafe { msg.decref(roc_host) };
++        release_tcp_stream(handle, roc_host);
++        result
++    })
+ }
+ 
+ #[cfg(test)]
+--- a/src/time.rs
++++ b/src/time.rs
+@@ -57,7 +57,9 @@
+ 
+ #[no_mangle]
+ pub extern "C" fn hosted_sleep_millis(millis: u64) {
+-    std::thread::sleep(std::time::Duration::from_millis(millis));
++    crate::inline::blocking(|| {
++        std::thread::sleep(std::time::Duration::from_millis(millis));
++    })
+ }
+ 
+ #[cfg(test)]

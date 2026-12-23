@@ -1,0 +1,518 @@
+Rook patch against basic-webserver 4536fe566ad2649b7e1245ed8326af36668eb57d
+(pinned by upstream.lock).
+Bound total request-head and peer body-reading time as well as idle time.
+
+diff --git a/platform/InternalServer.roc b/platform/InternalServer.roc
+index ebd65cd..efa568c 100644
+--- a/platform/InternalServer.roc
++++ b/platform/InternalServer.roc
+@@ -62,7 +62,9 @@ InternalServer :: [].{
+ 		body_chunk_bytes : U32,
+ 		body_buffered_chunks : U16,
+ 		header_timeout_ms : U64,
++		header_deadline_ms : U64,
+ 		body_idle_timeout_ms : U64,
++		body_deadline_ms : U64,
+ 		keep_alive_idle_timeout_ms : U64,
+ 		handler_queue_timeout_ms : U64,
+ 		response_idle_timeout_ms : U64,
+diff --git a/platform/Server.roc b/platform/Server.roc
+index ae0c2aa..3df44e6 100644
+--- a/platform/Server.roc
++++ b/platform/Server.roc
+@@ -105,6 +105,16 @@ Server :: [].{
+ 	default_body_idle_timeout_ms : U64
+ 	default_body_idle_timeout_ms = 30_000
+ 
++	## Default maximum total time for a client to send a request head: 30
++	## seconds.
++	default_header_deadline_ms : U64
++	default_header_deadline_ms = 30_000
++
++	## Default maximum total wait for a client to send a request body: 60
++	## seconds.
++	default_body_deadline_ms : U64
++	default_body_deadline_ms = 60_000
++
+ 	## Default maximum idle time between requests on a persistent connection:
+ 	## 60 seconds.
+ 	default_keep_alive_idle_timeout_ms : U64
+@@ -617,6 +627,10 @@ Server :: [].{
+ 					handler_queue_ms : U64,
+ 					response_idle_ms : U64,
+ 				},
++				deadlines : {
++					header_ms : U64,
++					body_ms : U64,
++				},
+ 				request_metadata : {
+ 					## Inclusive byte limit for the normalized request target,
+ 					## including its query string.
+@@ -691,6 +705,21 @@ Server :: [].{
+ 		with_timeouts : Config, { header_ms : U64, body_idle_ms : U64, keep_alive_idle_ms : U64, handler_queue_ms : U64, response_idle_ms : U64 } -> Config
+ 		with_timeouts = |Config(config), timeouts| Config({ ..config, timeouts })
+ 
++		## Set the total time that a client can use to send each request. Both
++		## values are milliseconds, from 1 to 86_400_000. With zero, the server
++		## does not start.
++		##
++		## The idle timeouts of [`with_timeouts`](#Server.with_timeouts) restart
++		## when bytes arrive. Thus, a slow client can hold a connection and a Roc
++		## handler permanently. `header_ms` limits the full request head. It starts
++		## when the connection opens, or at the first byte of the next request.
++		## `body_ms` limits the total wait for body data. The time that the
++		## handler uses to read does not count. A late head closes the
++		## connection. A late body gives a timeout. For large uploads on slow
++		## links, increase `body_ms` with the body limit.
++		with_request_deadlines : Config, { header_ms : U64, body_ms : U64 } -> Config
++		with_request_deadlines = |Config(config), deadlines| Config({ ..config, deadlines })
++
+ 		## Set the exact, finite request-target and decoded request-header budgets.
+ 		## Invalid values fail startup atomically before the listener is bound.
+ 		with_request_metadata_limits : Config, { max_target_bytes : U32, max_header_bytes : U32, max_header_fields : U16 } -> Config
+@@ -751,7 +780,9 @@ Server :: [].{
+ 			body_chunk_bytes : U32,
+ 			body_buffered_chunks : U16,
+ 			header_timeout_ms : U64,
++			header_deadline_ms : U64,
+ 			body_idle_timeout_ms : U64,
++			body_deadline_ms : U64,
+ 			keep_alive_idle_timeout_ms : U64,
+ 			handler_queue_timeout_ms : U64,
+ 			response_idle_timeout_ms : U64,
+@@ -818,7 +849,9 @@ Server :: [].{
+ 				body_chunk_bytes: config.request_bodies.chunk_bytes,
+ 				body_buffered_chunks: config.request_bodies.buffered_chunks,
+ 				header_timeout_ms: config.timeouts.header_ms,
++				header_deadline_ms: config.deadlines.header_ms,
+ 				body_idle_timeout_ms: config.timeouts.body_idle_ms,
++				body_deadline_ms: config.deadlines.body_ms,
+ 				keep_alive_idle_timeout_ms: config.timeouts.keep_alive_idle_ms,
+ 				handler_queue_timeout_ms: config.timeouts.handler_queue_ms,
+ 				response_idle_timeout_ms: config.timeouts.response_idle_ms,
+@@ -887,6 +920,10 @@ Server :: [].{
+ 			handler_queue_ms: default_handler_queue_timeout_ms,
+ 			response_idle_ms: default_response_idle_timeout_ms,
+ 		},
++		deadlines: {
++			header_ms: default_header_deadline_ms,
++			body_ms: default_body_deadline_ms,
++		},
+ 		request_metadata: {
+ 			max_target_bytes: default_request_target_limit_bytes,
+ 			max_header_bytes: default_request_header_limit_bytes,
+diff --git a/src/http_server.rs b/src/http_server.rs
+index 0f6bbb7..8e4d7ee 100644
+--- a/src/http_server.rs
++++ b/src/http_server.rs
+@@ -86,7 +86,9 @@ struct RuntimeConfig {
+     body_chunk_bytes: usize,
+     body_buffered_chunks: usize,
+     header_timeout: Duration,
++    header_deadline: Duration,
+     body_idle_timeout: Duration,
++    body_deadline: Duration,
+     keep_alive_idle_timeout: Duration,
+     handler_queue_timeout: Duration,
+     response_idle_timeout: Duration,
+@@ -123,8 +125,12 @@ impl RuntimeConfig {
+             }
+             let header_timeout =
+                 validate_transport_timeout("request head", config.header_timeout_ms)?;
++            let header_deadline =
++                validate_transport_timeout("request head deadline", config.header_deadline_ms)?;
+             let body_idle_timeout =
+                 validate_transport_timeout("request body idle", config.body_idle_timeout_ms)?;
++            let body_deadline =
++                validate_transport_timeout("request body deadline", config.body_deadline_ms)?;
+             let keep_alive_idle_timeout =
+                 validate_transport_timeout("keep-alive idle", config.keep_alive_idle_timeout_ms)?;
+             let handler_queue_timeout =
+@@ -223,7 +229,9 @@ impl RuntimeConfig {
+                 body_chunk_bytes: config.body_chunk_bytes as usize,
+                 body_buffered_chunks: config.body_buffered_chunks as usize,
+                 header_timeout,
++                header_deadline,
+                 body_idle_timeout,
++                body_deadline,
+                 keep_alive_idle_timeout,
+                 handler_queue_timeout,
+                 response_idle_timeout,
+@@ -2300,7 +2308,12 @@ async fn handle_req(
+             let body_pump = registration.pump;
+             let chunk_bytes = context.config.body_chunk_bytes;
+             let body_idle_timeout = context.config.body_idle_timeout;
+-            tokio::spawn(async move { body_pump.run(body, chunk_bytes, body_idle_timeout).await });
++            let body_deadline = context.config.body_deadline;
++            tokio::spawn(async move {
++                body_pump
++                    .run_within(body, chunk_bytes, body_idle_timeout, body_deadline)
++                    .await
++            });
+ 
+             let (completion, receiver) = oneshot::channel();
+             let body_limit = context.config.body_max_bytes;
+@@ -2566,8 +2579,11 @@ async fn handle_panics(
+     Ok(telemetry.instrument(response))
+ }
+ 
+-async fn serve_http1<S>(stream: PrefixedStream<S>, context: ServerContext)
+-where
++async fn serve_http1<S>(
++    stream: PrefixedStream<S>,
++    context: ServerContext,
++    header_deadline_at: tokio::time::Instant,
++) where
+     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+ {
+     let activity = Http1Activity::new();
+@@ -2575,6 +2591,8 @@ where
+         stream,
+         activity.clone(),
+         context.config.header_timeout,
++        context.config.header_deadline,
++        header_deadline_at,
+         context.config.keep_alive_idle_timeout,
+         context.config.response_idle_timeout,
+     ));
+@@ -2918,8 +2936,9 @@ where
+     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+ {
+     let _connection_metrics = context.telemetry.connection_started();
+-    match detect_protocol(stream, context.config.header_timeout).await {
+-        Ok((Protocol::Http1, stream)) => serve_http1(stream, context).await,
++    let header_deadline_at = tokio::time::Instant::now() + context.config.header_deadline;
++    match detect_protocol(stream, context.config.header_timeout, header_deadline_at).await {
++        Ok((Protocol::Http1, stream)) => serve_http1(stream, context, header_deadline_at).await,
+         Ok((Protocol::Http2, stream)) => serve_http2(stream, context).await,
+         Err(error)
+             if matches!(
+@@ -3780,7 +3799,9 @@ mod tests {
+             body_chunk_bytes: 1024,
+             body_buffered_chunks: 1,
+             header_timeout: Duration::from_secs(10),
++            header_deadline: Duration::from_secs(30),
+             body_idle_timeout: Duration::from_secs(30),
++            body_deadline: Duration::from_secs(60),
+             keep_alive_idle_timeout: Duration::from_secs(60),
+             handler_queue_timeout: Duration::from_secs(5),
+             response_idle_timeout: Duration::from_secs(30),
+diff --git a/src/request_body.rs b/src/request_body.rs
+index 6a032ab..8aaf8b5 100644
+--- a/src/request_body.rs
++++ b/src/request_body.rs
+@@ -439,20 +439,37 @@ impl BodyPump {
+         }
+     }
+ 
+-    /// Pump byte frames into the bounded request channel. Frames are split so
+-    /// every Roc-visible chunk is at most `chunk_size` bytes.
+-    pub(crate) async fn run<S>(mut self, stream: S, chunk_size: usize, idle_timeout: Duration)
++    #[cfg(test)]
++    pub(crate) async fn run<S>(self, stream: S, chunk_size: usize, idle_timeout: Duration)
+     where
+         S: Stream<Item = Result<Bytes, PumpError>>,
++    {
++        self.run_within(stream, chunk_size, idle_timeout, Duration::from_secs(3600))
++            .await
++    }
++
++    /// Pump byte frames into the bounded request channel. Frames are split so
++    /// every Roc-visible chunk is at most `chunk_size` bytes. Each frame must
++    /// arrive in `idle_timeout`. All frames must arrive in `total_timeout`,
++    /// but the time that the application uses to read does not count.
++    pub(crate) async fn run_within<S>(
++        mut self,
++        stream: S,
++        chunk_size: usize,
++        idle_timeout: Duration,
++        total_timeout: Duration,
++    ) where
++        S: Stream<Item = Result<Bytes, PumpError>>,
+     {
+         assert!(chunk_size > 0, "request body chunk size must be nonzero");
+         assert!(
+-            !idle_timeout.is_zero(),
++            !idle_timeout.is_zero() && !total_timeout.is_zero(),
+             "request body timeout must be nonzero"
+         );
+         futures::pin_mut!(stream);
+         let mut received = 0u64;
+         let mut deadline = tokio::time::Instant::now() + idle_timeout;
++        let mut total_deadline = tokio::time::Instant::now() + total_timeout;
+         let mut draining = false;
+         let mut control_open = true;
+ 
+@@ -471,7 +488,7 @@ impl BodyPump {
+                     }
+                     continue;
+                 }
+-                next = tokio::time::timeout_at(deadline, stream.next()) => {
++                next = tokio::time::timeout_at(deadline.min(total_deadline), stream.next()) => {
+                     match next {
+                         Ok(next) => next,
+                         Err(_) => {
+@@ -525,6 +542,7 @@ impl BodyPump {
+                         deadline = tokio::time::Instant::now() + idle_timeout;
+                         continue;
+                     }
++                    let sending = tokio::time::Instant::now();
+                     for offset in (0..frame.len()).step_by(chunk_size) {
+                         let end = offset.saturating_add(chunk_size).min(frame.len());
+                         match self
+@@ -541,6 +559,7 @@ impl BodyPump {
+                     }
+                     // Time spent backpressured on the bounded Roc channel is
+                     // application consumption time, not peer idleness.
++                    total_deadline += sending.elapsed();
+                     deadline = tokio::time::Instant::now() + idle_timeout;
+                 }
+             }
+@@ -1548,6 +1567,71 @@ mod tests {
+         );
+     }
+ 
++    #[tokio::test(flavor = "current_thread")]
++    async fn a_trickled_body_times_out_at_its_total_deadline() {
++        let registration = new_registration(1000, None);
++        let reader_handle = registration.handle.clone();
++        let reader = thread::spawn(move || {
++            let mut chunks = 0;
++            loop {
++                match reader_handle.read(10) {
++                    Ok(ReadResult::Chunk(_)) => chunks += 1,
++                    end => return (chunks, end),
++                }
++            }
++        });
++        // Each byte arrives before the idle timeout, and the body does not end.
++        let frames = stream::unfold((), |()| async {
++            tokio::time::sleep(Duration::from_millis(10)).await;
++            Some((bytes(b"a"), ()))
++        });
++
++        registration
++            .pump
++            .run_within(
++                frames,
++                4,
++                Duration::from_millis(50),
++                Duration::from_millis(100),
++            )
++            .await;
++
++        let (chunks, end) = reader.join().unwrap();
++        assert_eq!(end, Err(BodyError::Timeout));
++        assert!(chunks > 1, "{chunks} chunks");
++    }
++
++    #[tokio::test(flavor = "current_thread")]
++    async fn time_the_application_spends_reading_is_not_the_clients() {
++        let registration = new_registration(10, Some(4));
++        let reader_handle = registration.handle.clone();
++        let reader = thread::spawn(move || {
++            let mut read = Vec::new();
++            loop {
++                thread::sleep(Duration::from_millis(30));
++                match reader_handle.read(10) {
++                    Ok(ReadResult::Chunk(chunk)) => read.extend_from_slice(&chunk),
++                    end => return (read, end),
++                }
++            }
++        });
++        // The client sends a frame each 5 ms. The reader reads a chunk each 30 ms.
++        let frames = stream::iter([b"a", b"b", b"c", b"d"]).then(|frame| async move {
++            tokio::time::sleep(Duration::from_millis(5)).await;
++            bytes(frame)
++        });
++
++        registration
++            .pump
++            .run_within(frames, 4, Duration::from_secs(1), Duration::from_millis(50))
++            .await;
++
++        assert_eq!(
++            reader.join().unwrap(),
++            (b"abcd".to_vec(), Ok(ReadResult::End))
++        );
++    }
++
+     #[tokio::test(flavor = "current_thread")]
+     async fn drain_survives_the_last_body_handle_being_dropped() {
+         let registration = new_registration(10, None);
+diff --git a/src/server_transport.rs b/src/server_transport.rs
+index 5a65270..20b0575 100644
+--- a/src/server_transport.rs
++++ b/src/server_transport.rs
+@@ -26,11 +26,12 @@ pub(crate) enum Protocol {
+     Http2,
+ }
+ 
+-/// Detect an HTTP/2 prior-knowledge preface without consuming bytes. The
+-/// deadline is idle rather than total: every newly observed byte resets it.
++/// Detect an HTTP/2 prior-knowledge preface without consuming bytes. Each byte
++/// must arrive in `header_idle_timeout`, and all bytes before `header_deadline_at`.
+ pub(crate) async fn detect_protocol<S>(
+     mut stream: S,
+     header_idle_timeout: Duration,
++    header_deadline_at: tokio::time::Instant,
+ ) -> io::Result<(Protocol, PrefixedStream<S>)>
+ where
+     S: AsyncRead + AsyncWrite + Unpin,
+@@ -38,7 +39,8 @@ where
+     let mut prefix = Vec::with_capacity(H2_PREFACE.len());
+     while prefix.len() < H2_PREFACE.len() {
+         let mut next = [0u8; 1];
+-        let count = tokio::time::timeout(header_idle_timeout, stream.read(&mut next))
++        let deadline = header_deadline_at.min(tokio::time::Instant::now() + header_idle_timeout);
++        let count = tokio::time::timeout_at(deadline, stream.read(&mut next))
+             .await
+             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "request head timed out"))??;
+         if count == 0 {
+@@ -180,11 +182,15 @@ impl Http1Activity {
+ }
+ 
+ /// Tokio I/O wrapper with independent inbound-head, keep-alive, and outbound
+-/// progress deadlines.
++/// progress deadlines. The full request head must also arrive in
++/// `header_deadline`. This time starts when the connection opens, or at the first
++/// byte of the next request. Thus, a slow client cannot hold the connection.
+ pub(crate) struct Http1Io<S> {
+     stream: PrefixedStream<S>,
+     activity: Http1Activity,
+     header_idle_timeout: Duration,
++    header_deadline: Duration,
++    header_deadline_sleep: Pin<Box<tokio::time::Sleep>>,
+     keep_alive_idle_timeout: Duration,
+     response_idle_timeout: Duration,
+     read_phase: u8,
+@@ -198,6 +204,8 @@ impl<S> Http1Io<S> {
+         stream: PrefixedStream<S>,
+         activity: Http1Activity,
+         header_idle_timeout: Duration,
++        header_deadline: Duration,
++        header_deadline_at: tokio::time::Instant,
+         keep_alive_idle_timeout: Duration,
+         response_idle_timeout: Duration,
+     ) -> Self {
+@@ -206,6 +214,8 @@ impl<S> Http1Io<S> {
+             stream,
+             activity,
+             header_idle_timeout,
++            header_deadline,
++            header_deadline_sleep: Box::pin(tokio::time::sleep_until(header_deadline_at)),
+             keep_alive_idle_timeout,
+             response_idle_timeout,
+             read_phase: READING_HEAD,
+@@ -220,6 +230,11 @@ impl<S> Http1Io<S> {
+             return;
+         }
+         self.read_phase = phase;
++        if phase == READING_HEAD {
++            self.header_deadline_sleep
++                .as_mut()
++                .reset(tokio::time::Instant::now() + self.header_deadline);
++        }
+         if let Some(timeout) = self.read_timeout(phase) {
+             self.read_sleep
+                 .as_mut()
+@@ -245,7 +260,12 @@ impl<S> Http1Io<S> {
+     }
+ 
+     fn pending_read(&mut self, context: &mut Context<'_>, phase: u8) -> Poll<io::Result<()>> {
+-        if self.read_timeout(phase).is_some() && self.read_sleep.as_mut().poll(context).is_ready() {
++        let header_deadline_passed =
++            phase == READING_HEAD && self.header_deadline_sleep.as_mut().poll(context).is_ready();
++        if header_deadline_passed
++            || (self.read_timeout(phase).is_some()
++                && self.read_sleep.as_mut().poll(context).is_ready())
++        {
+             Poll::Ready(Err(io::Error::new(
+                 io::ErrorKind::TimedOut,
+                 if phase == KEEP_ALIVE {
+@@ -390,3 +410,85 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Http1Io<S> {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use tokio::io::AsyncWriteExt as _;
++
++    fn http1(
++        server: tokio::io::DuplexStream,
++        activity: Http1Activity,
++        idle: Duration,
++        total: Duration,
++    ) -> Http1Io<tokio::io::DuplexStream> {
++        let long = Duration::from_secs(60);
++        let deadline = tokio::time::Instant::now() + total;
++        Http1Io::new(
++            PrefixedStream::new(server, Vec::new()),
++            activity,
++            idle,
++            total,
++            deadline,
++            long,
++            long,
++        )
++    }
++
++    #[tokio::test(flavor = "current_thread")]
++    async fn a_trickled_head_times_out_at_its_total_deadline() {
++        let (mut client, server) = tokio::io::duplex(64);
++        let total = Duration::from_millis(150);
++        let mut io = http1(
++            server,
++            Http1Activity::new(),
++            Duration::from_millis(50),
++            total,
++        );
++        let trickle = tokio::spawn(async move {
++            while client.write_all(b"a").await.is_ok() {
++                tokio::time::sleep(Duration::from_millis(20)).await;
++            }
++        });
++        let started = tokio::time::Instant::now();
++        let mut buffer = [0u8; 16];
++        let error = loop {
++            match io.read(&mut buffer).await {
++                Ok(0) => panic!("the client closed the connection"),
++                Ok(_) => {}
++                Err(error) => break error,
++            }
++        };
++        trickle.abort();
++        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
++        assert!(started.elapsed() >= total);
++    }
++
++    #[tokio::test(flavor = "current_thread")]
++    async fn each_head_on_a_kept_alive_connection_gets_the_whole_deadline() {
++        let (mut client, server) = tokio::io::duplex(1024);
++        let activity = Http1Activity::new();
++        let total = Duration::from_millis(100);
++        let mut io = http1(server, activity.clone(), Duration::from_secs(60), total);
++        let mut buffer = [0u8; 64];
++        client.write_all(b"GET / HTTP/1.1\r\n\r\n").await.unwrap();
++        io.read(&mut buffer).await.unwrap();
++        activity.request_started();
++        activity.response_body_finished();
++        io.write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
++            .await
++            .unwrap();
++
++        tokio::time::sleep_until(io.header_deadline_sleep.deadline()).await;
++        client.write_all(b"G").await.unwrap();
++        let started = tokio::time::Instant::now();
++        io.read(&mut buffer).await.unwrap();
++        let deadline = io.header_deadline_sleep.deadline();
++        assert!(deadline >= started + total);
++        assert!(deadline <= tokio::time::Instant::now() + total);
++
++        let error = io.read(&mut buffer).await.unwrap_err();
++        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
++        assert!(tokio::time::Instant::now() >= deadline);
++    }
++}

@@ -1,0 +1,38 @@
+# Project-local compiler, caches, and build outputs
+/.cache/
+/.tools/
+/dist/
+/platforms/*/targets/
+/examples/*/main
+
+# Native compilation artifacts
+*.o
+*.a
+*.dylib
+*.so
+*.dSYM/
+
+# macOS metadata and local environment files
+.DS_Store
+.env
+.env.*
+!.env.example
+
+# Zig build outputs
+/zig-out/
+/.zig-cache/
+/zig-pkg/
+
+# Temporary directories the rocky tool creates and removes
+.scratch-*/
+.rook/
+
+# Rook's apps, suites and manual build here; the manual exports to /dist/.
+/.build/
+*.sqlite*
+# Scratch apps and probes the test suites create (and remove) while they run.
+/apps/tmp*/
+/tests/.probe*/
+
+# Cargo output for the durable worker workspace
+/platforms/durable/target/

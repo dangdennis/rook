@@ -1,0 +1,6 @@
+application = "rook"
+
+[workflow.echo]
+name = "rook.echo"
+queue = "jobs"
+input = "U64"

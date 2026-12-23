@@ -1,0 +1,15 @@
+[package]
+name = "rook-dbos-worker"
+version = "0.1.0"
+edition = "2021"
+license = "UPL-1.0"
+publish = false
+description = "The official DBOS Rust SDK running the workflows Rook's DBOS example enqueues."
+
+[dependencies]
+dbos = { version = "=0.6.0", default-features = false, features = ["engine", "runtime-tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Roc Development"
+  short_description: "Version-aware Roc code, libraries, and native hosts"
+policy:
+  allow_implicit_invocation: true

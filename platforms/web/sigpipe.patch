@@ -1,0 +1,50 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -54,6 +54,7 @@
+ }
+ 
+ pub fn rust_main() -> i32 {
++    ignore_sigpipe();
+     env::initialize_launch_dir();
+     abi::initialize_roc_host();
+     #[cfg(feature = "benchmark-simulation")]
+@@ -88,3 +89,39 @@
+     allocation_benchmark::report();
+     result
+ }
++
++/// Roc's executable enters through `main` above, not through Rust's runtime,
++/// so the SIGPIPE ignore that Rust programs get at start-up never runs. Hyper
++/// writes responses with writev, which raises SIGPIPE when the client has
++/// closed its socket, and the default action kills the server. Ignored, the
++/// write fails with EPIPE and only that connection ends. Child processes start
++/// with the default action again: Rust's Command resets it.
++fn ignore_sigpipe() {
++    // SAFETY: setting a signal's disposition to SIG_IGN installs no handler.
++    unsafe {
++        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
++    }
++}
++
++#[cfg(test)]
++mod sigpipe_tests {
++    use std::io::{IoSlice, Write as _};
++    use std::os::unix::net::UnixStream;
++
++    #[test]
++    fn a_write_to_a_closed_peer_fails_instead_of_killing_the_process() {
++        // A test binary already ignores SIGPIPE through Rust's runtime, so
++        // restore the default first: without the fix this process dies here.
++        // SAFETY: restoring the default disposition installs no handler.
++        unsafe {
++            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
++        }
++        super::ignore_sigpipe();
++        let (mut ours, theirs) = UnixStream::pair().unwrap();
++        drop(theirs);
++        let error = ours
++            .write_vectored(&[IoSlice::new(b"HTTP/1.1 200 OK\r\n"), IoSlice::new(b"\r\n")])
++            .unwrap_err();
++        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
++    }
++}

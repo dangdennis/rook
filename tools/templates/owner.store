@@ -1,0 +1,26 @@
+    insert! = |scope, id, title| {
+        owner = scope.principal.owner()
+        match scope.connection {
+            SQLite(pool) => {
+                rows : List({ id : Str })
+                rows = Sqlite.query_many!({ db: pool, query: "INSERT INTO __TABLE__(id,title,owner) VALUES(:id,:title,:owner) ON CONFLICT(owner,id) DO NOTHING RETURNING id", params: { id,title,owner }, limits: Sqlite.default_query_limits }) ? |_| WriteFailed
+                Ok(!rows.is_empty())
+            }
+            PostgreSQL(cfg) => {
+                rows : List({ id : Str })
+                rows = Postgres.query!(cfg,"INSERT INTO __TABLE__(id,title,owner) VALUES(${id},${title},${owner}) ON CONFLICT(owner,id) DO NOTHING RETURNING id") ? |_| WriteFailed
+                Ok(!rows.is_empty())
+            }
+        }
+
+    }
+    by_id! : {connection:Database.Connection,principal:Identity.Principal}, Str => Try(List({id : Str, title : Str}), Read.Error)
+    by_id! = |db,key| Read.query!(db.connection,{
+        sqlite: {query: "SELECT id,title FROM __TABLE__ WHERE owner=:owner AND id=:key", params: {key,owner:db.principal.owner()}},
+        pg: "SELECT id,title FROM __TABLE__ WHERE owner=${db.principal.owner()} AND id=${key}",
+    })
+    page! : {connection:Database.Connection,principal:Identity.Principal}, {limit : U64, offset : U64} => Try(List({id : Str, title : Str}), Read.Error)
+    page! = |db,page| Read.query!(db.connection,{
+        sqlite: {query: "SELECT id,title FROM __TABLE__ WHERE owner=:owner ORDER BY id LIMIT :lim OFFSET :off", params: {lim:page.limit.to_i64_wrap(),off:page.offset.to_i64_wrap(),owner:db.principal.owner()}},
+        pg: "SELECT id,title FROM __TABLE__ WHERE owner=${db.principal.owner()} ORDER BY id LIMIT ${page.limit.to_str()}::int OFFSET ${page.offset.to_str()}::int",
+    })

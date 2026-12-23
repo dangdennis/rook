@@ -1,0 +1,1 @@
+CREATE TABLE resource_orders (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL)

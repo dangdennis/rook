@@ -1,0 +1,87 @@
+#!/bin/sh
+# `mise run setup`: everything the libraries, examples and `mise run check` need:
+# Zig, the Roc compiler, every Roc package, and the rocky and rook tools; also
+# the Entire CLI, which records agent sessions but no check needs.
+#
+# Every download goes through tools that honor HTTPS_PROXY, NO_PROXY and a
+# custom CA bundle (SSL_CERT_FILE for mise, CURL_CA_BUNDLE for curl), and is
+# checked against a pin before use. After this has run once, the Roc steps
+# need no network.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+# Zig: mise downloads it from ziglang.org. Where that is blocked, take the same
+# release from its PyPI wheel (published by the Zig project's ziglang package)
+# and link it as mise's zig, so nothing else can tell the difference.
+zig_version=$(mise config get tools.zig)
+if ! mise install zig; then
+	echo "mise could not install Zig $zig_version; trying its PyPI wheel" >&2
+	# The wheel for each system, with its SHA-256 from PyPI. Update these with
+	# the zig pin in mise.toml.
+	wheel_version=0.17.0.post0
+	case "$(uname -s)-$(uname -m)" in
+	Darwin-arm64)
+		wheel=b1/97/e6178d91dd780a991ccce491f0049ef6d5d26c69e561e06bb3f1935d1d29/ziglang-0.17.0.post0-py3-none-macosx_13_0_arm64.whl
+		sha256=72bb975f5d23e526f3f2aa58ff0c35d6cad3572e5158b59357a9219cb34a8fca
+		;;
+	Darwin-x86_64)
+		wheel=f5/08/5c853d7c1ab36ed29b0bb40f77f32deafc3bef64e613ad55f0a1fe88793f/ziglang-0.17.0.post0-py3-none-macosx_13_0_x86_64.whl
+		sha256=f237b44f2c19dad54f1f6cb98dcc6f52c19d38384db16f744735f0db57cc2673
+		;;
+	Linux-x86_64)
+		wheel=fe/3f/38316fcb6b2588b643613db636e74c3e08fc941389d3cd18ae302144c7d0/ziglang-0.17.0.post0-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl
+		sha256=c9528d6a2cdf56a701bb8cafbc9967f59d88ecc8bb42b87ec2f9693418f69ce3
+		;;
+	Linux-aarch64 | Linux-arm64)
+		wheel=81/45/55b813faf7a3fd9a3b9130ff77b74a92393252961473b398c6f82c5f4449/ziglang-0.17.0.post0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl
+		sha256=0e0177dc1886e4b6bc48471353ffe539668d88ecc05dd7d7f928915dcdfe6232
+		;;
+	*)
+		echo "No pinned Zig wheel for $(uname -s) $(uname -m). Install Zig $zig_version yourself and run: mise link zig@$zig_version DIR" >&2
+		exit 1
+		;;
+	esac
+	case "$wheel_version" in
+	"$zig_version" | "$zig_version".*) ;;
+	*)
+		echo "scripts/setup pins the Zig $wheel_version wheel but mise.toml wants Zig $zig_version: update the wheel pins" >&2
+		exit 1
+		;;
+	esac
+	# Outside the checkout: mise's link is for the whole machine.
+	install="${XDG_DATA_HOME:-$HOME/.local/share}/rocky/zig-$zig_version"
+	scratch=$(mktemp -d)
+	trap 'rm -rf "$scratch"' EXIT
+	curl --fail --silent --show-error --location --retry 3 \
+		"https://files.pythonhosted.org/packages/$wheel" --output "$scratch/zig.whl"
+	if command -v sha256sum >/dev/null; then
+		actual=$(sha256sum "$scratch/zig.whl" | cut -d' ' -f1)
+	else
+		actual=$(shasum -a 256 "$scratch/zig.whl" | cut -d' ' -f1)
+	fi
+	if [ "$actual" != "$sha256" ]; then
+		echo "The Zig wheel failed SHA-256 verification" >&2
+		exit 1
+	fi
+	mkdir "$scratch/unpacked"
+	unzip -q "$scratch/zig.whl" 'ziglang/*' -d "$scratch/unpacked"
+	chmod +x "$scratch/unpacked/ziglang/zig"
+	mkdir "$scratch/unpacked/ziglang/bin"
+	ln -s ../zig "$scratch/unpacked/ziglang/bin/zig"
+	mkdir -p "$(dirname "$install")"
+	rm -rf "$install"
+	mv "$scratch/unpacked/ziglang" "$install"
+	mise link --force "zig@$zig_version" "$install"
+	echo "Installed Zig $zig_version from PyPI in $install"
+fi
+
+# The Roc compiler, every Roc package, then rocky and rook into zig-out/bin.
+mise exec -- zig build setup tools
+
+# Entire: optional, so a machine that cannot reach GitHub's API (mise reads the
+# release there) still finishes setup.
+if ! mise install github:entireio/cli; then
+	echo "mise could not install the Entire CLI; everything else is set up. Retry with: mise install github:entireio/cli" >&2
+fi
+echo "Set up. Run \`mise run check\` for the quick checks, \`mise run ci\` for all of them."

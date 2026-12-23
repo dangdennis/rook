@@ -1,0 +1,55 @@
+#!/bin/sh
+# `zig build kit-test`: use the kit packed in KIT the way an app in its own
+# repository does: unpack it beside the app, set up, create the app, add a
+# feature, build it and ask it for a page.
+set -eu
+cd "$(dirname "$0")/.."
+case "$(uname -s)-$(uname -m)" in
+Linux-x86_64) system=linux-x86_64 ;;
+Darwin-arm64) system=macos-arm64 ;;
+*)
+	echo "No kit for $(uname -s) $(uname -m)" >&2
+	exit 1
+	;;
+esac
+archive=$(ls "$PWD/$1"/rook-*-"$system".tar.gz)
+work=$(mktemp -d)
+server=
+trap 'if [ -n "$server" ]; then kill "$server" 2>/dev/null || true; fi; rm -rf "$work"' EXIT
+cd "$work"
+# Nothing here may come from the checkout.
+unset XDG_CACHE_HOME
+mkdir vendor
+tar -xzf "$archive" -C vendor
+mv vendor/rook-* vendor/rook
+rook="$work/vendor/rook/bin/rook"
+# The release holding a new platform archive may not be published yet.
+if [ -n "${ROOK_KIT_PLATFORM:-}" ]; then
+	mkdir -p vendor/rook/platforms/web/dist
+	cp "$ROOK_KIT_PLATFORM" vendor/rook/platforms/web/dist/
+fi
+"$rook" setup
+"$rook" new shop
+grep -q '"../vendor/rook/libraries/rook/main.roc"' shop/main.roc
+"$rook" -C shop generate Order --json --write-access public
+"$rook" -C shop check
+"$rook" roc test shop/main.roc
+"$rook" build shop/main.roc "$work/plain"
+[ -x "$work/plain" ]
+"$rook" -C shop routes | grep /orders
+binary=$("$rook" -C shop build)
+port=$((20000 + $$ % 20000))
+(cd shop && ROOK_PORT=$port exec "$binary") &
+server=$!
+tries=0
+until page=$(curl --fail --silent "http://127.0.0.1:$port/hello/kit"); do
+	tries=$((tries + 1))
+	if [ "$tries" -ge 50 ]; then
+		echo "The app did not answer on port $port" >&2
+		exit 1
+	fi
+	sleep 0.2
+done
+[ "$page" = "Hello, kit!" ]
+curl --fail --silent "http://127.0.0.1:$port/orders" >/dev/null
+echo "An app outside the repository runs on $(basename "$archive")"

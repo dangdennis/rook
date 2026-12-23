@@ -1,0 +1,240 @@
+import rook.JsonValue
+import rook.Codec
+import rook.Req
+import rook.Res
+
+## Serve stateless MCP over Streamable HTTP. One endpoint accepts per-request
+## versions (2026-07-28) and legacy `initialize` clients (2025-03-26 through
+## 2025-11-25). Authenticate callers before invoking `receive`.
+##
+## ```roc
+## match Mcp.receive(server, req) {
+##     Reply(res) => res
+##     Call(call) => Mcp.reply(call, run!(call.tool(), call.arguments()))
+## }
+## ```
+Mcp :: [].{
+
+	## A tool the server offers. `input_schema` must describe an object. `read_only`
+	## tells the client that the tool changes nothing.
+	Tool : { name : Str, title : Str, description : Str, input_schema : JsonValue, read_only : Bool }
+
+	## The server's identity, its guidance for the model and its tools.
+	Server : { name : Str, version : Str, instructions : Str, tools : List(Tool) }
+
+	versions : List(Str)
+	versions = [modern_version].concat(legacy_versions)
+
+	## A request to run a listed tool with object arguments. Only `receive` makes one,
+	## so `reply` always answers the request it came from.
+	Call :: { id : JsonValue, tool : Str, arguments : JsonValue, modern : Bool }.{
+		tool : Call -> Str
+		tool = |call| call.tool
+
+		arguments : Call -> JsonValue
+		arguments = |call| call.arguments
+	}
+
+	Received : [Reply(Res), Call(Call)]
+
+	## A tool's output, or a message for the model. A failed tool is an answer, not a
+	## protocol error.
+	Outcome : [Done(JsonValue), Failed(Str)]
+
+	receive : Server, Req -> Received
+	receive = |server, req| {
+		if req.method_str() != "POST" {
+			return Reply(Res.method_not_allowed(["POST"]))
+		}
+		if req.header("Origin").is_ok() {
+			return Reply(Res.forbidden())
+		}
+		message = match JsonValue.parse(Str.from_utf8_lossy(req.body())) {
+			Ok(value) => value
+			Err(_) => return Reply(failure(400, Null, -32700, "Parse error"))
+		}
+		method = match field_str(message, "method") {
+			Ok(text) => text
+			Err(_) => return Reply(failure(400, Null, -32600, "Invalid request"))
+		}
+		if message.get("jsonrpc") != Ok(String("2.0")) {
+			return Reply(failure(400, Null, -32600, "Invalid request"))
+		}
+		id = match message.get("id") {
+			Ok(value) => value
+			Err(_) => return Reply(Res.new(202))
+		}
+		params = message.get("params") ?? Object([])
+		if method == "initialize" {
+			return Reply(initialize(server, id, params))
+		}
+		meta_version = field_str(params.get("_meta") ?? Null, "io.modelcontextprotocol/protocolVersion")
+		header_version = req.header("MCP-Protocol-Version")
+		match meta_version {
+			Ok(version) => {
+				if header_version != Ok(version) {
+					return Reply(mismatch(id, "MCP-Protocol-Version does not match the request's protocolVersion"))
+				}
+				if version != modern_version {
+					return Reply(unsupported(id, version))
+				}
+				if req.header("Mcp-Method") != Ok(method) {
+					return Reply(mismatch(id, "Mcp-Method does not match the request's method"))
+				}
+				if method == "tools/call" {
+					name = field_str(params, "name") ?? ""
+					if header_name(req) != Ok(name) {
+						return Reply(mismatch(id, "Mcp-Name does not match the request's tool name"))
+					}
+				}
+				dispatch(server, id, method, params, True)
+			}
+			Err(_) => match header_version {
+				Ok(version) if !legacy_versions.contains(version) => Reply(unsupported(id, version))
+				_ => dispatch(server, id, method, params, False)
+			}
+		}
+	}
+
+	reply : Call, Outcome -> Res
+	reply = |call, outcome| {
+		result = match outcome {
+			Done(output) => Object([("content", Array([text_block(output.to_str())])), ("structuredContent", output), ("isError", Bool(False))])
+			Failed(message) => Object([("content", Array([text_block(message)])), ("isError", Bool(True))])
+		}
+		success(call.id, result, call.modern)
+	}
+
+	text_argument : Call, Str -> Try(Str, [Missing])
+	text_argument = |call, name| field_str(call.arguments, name)
+
+	## A tool with its function, so one cannot be listed without the other. `ctx` is
+	## what the app gives every call, such as the authenticated caller.
+	Handler(ctx) : { tool : Tool, run! : ctx, Call => Outcome }
+
+	tools : List(Handler(ctx)) -> List(Tool)
+	tools = |handlers| handlers.map(|handler| handler.tool)
+
+	## Run the handler of a call's tool.
+	run! : List(Handler(ctx)), ctx, Call => Outcome
+	run! = |handlers, ctx, call| match handlers.find_first(|handler| handler.tool.name == call.tool) {
+		Ok(handler) => {
+			go! = handler.run!
+			go!(ctx, call)
+		}
+		Err(_) => Failed("Unknown tool")
+	}
+}
+
+modern_version = "2026-07-28"
+
+field_str : JsonValue, Str -> Try(Str, [Missing])
+field_str = |value, name| match value.get(name) {
+	Ok(String(text)) => Ok(text)
+	_ => Err(Missing)
+}
+
+legacy_versions = ["2025-11-25", "2025-06-18", "2025-03-26"]
+
+dispatch : Mcp.Server, JsonValue, Str, JsonValue, Bool -> Mcp.Received
+dispatch = |server, id, method, params, modern|
+	match method {
+		"ping" => Reply(success(id, Object([]), modern))
+		"server/discover" if modern => Reply(success(id, discover(server), modern))
+		"tools/list" => Reply(success(id, Object([("tools", Array(server.tools.map(tool_json)))]), modern))
+		"tools/call" => {
+			name = field_str(params, "name") ?? ""
+			arguments = params.get("arguments") ?? Object([])
+			if !server.tools.any(|tool| tool.name == name) {
+				Reply(failure(if (modern) 400 else 200, id, -32602, "Unknown tool: ${cut(name)}"))
+			} else {
+				match arguments {
+					Object(_) => Call(Mcp.Call.{ id, tool: name, arguments, modern })
+					_ => Reply(failure(if (modern) 400 else 200, id, -32602, "Tool arguments must be an object"))
+				}
+			}
+		}
+		_ => Reply(failure(if (modern) 404 else 200, id, -32601, "Method not found"))
+	}
+
+initialize : Mcp.Server, JsonValue, JsonValue -> Res
+initialize = |server, id, params| {
+	requested = field_str(params, "protocolVersion") ?? ""
+	version = if (legacy_versions.contains(requested)) requested else (legacy_versions.first() ?? "")
+	result = Object([
+		("protocolVersion", String(version)),
+		("capabilities", Object([("tools", Object([("listChanged", Bool(False))]))])),
+		("serverInfo", Object([("name", String(server.name)), ("version", String(server.version))])),
+		("instructions", String(server.instructions)),
+	])
+	success(id, result, False)
+}
+
+discover : Mcp.Server -> JsonValue
+discover = |server| Object([
+	("supportedVersions", Array(Mcp.versions.map(|version| String(version)))),
+	("capabilities", Object([("tools", Object([]))])),
+	("_meta", Object([("io.modelcontextprotocol/serverInfo", Object([("name", String(server.name)), ("version", String(server.version))]))])),
+	("instructions", String(server.instructions)),
+])
+
+tool_json : Mcp.Tool -> JsonValue
+tool_json = |tool| Object([
+	("name", String(tool.name)),
+	("title", String(tool.title)),
+	("description", String(tool.description)),
+	("inputSchema", tool.input_schema),
+	("annotations", Object([("readOnlyHint", Bool(tool.read_only))])),
+])
+
+text_block : Str -> JsonValue
+text_block = |text| Object([("type", String("text")), ("text", String(text))])
+
+header_name : Req -> Try(Str, [Missing])
+header_name = |req| {
+	raw = req.header("Mcp-Name")?
+	if raw.starts_with("=?base64?") and raw.ends_with("?=") {
+		bytes = Codec.base64_decode(raw.drop_prefix("=?base64?").drop_suffix("?=")) ? |_| Missing
+		Str.from_utf8(bytes).map_err(|_| Missing)
+	} else {
+		Ok(raw)
+	}
+}
+
+success : JsonValue, JsonValue, Bool -> Res
+success = |id, result, modern| {
+	body = if modern {
+		match result {
+			Object(fields) => Object([("resultType", String("complete"))].concat(fields))
+			_ => result
+		}
+	} else {
+		result
+	}
+	json(200, Object([("jsonrpc", String("2.0")), ("id", id), ("result", body)]))
+}
+
+failure : U16, JsonValue, I64, Str -> Res
+failure = |status, id, code, message| json(status, Object([("jsonrpc", String("2.0")), ("id", id), ("error", Object([("code", Number(code.to_str())), ("message", String(message))]))]))
+
+mismatch : JsonValue, Str -> Res
+mismatch = |id, message| failure(400, id, -32020, "Header mismatch: ${message}")
+
+unsupported : JsonValue, Str -> Res
+unsupported = |id, requested| {
+	data = Object([("supported", Array(Mcp.versions.map(|version| String(version)))), ("requested", String(cut(requested)))])
+	json(400, Object([("jsonrpc", String("2.0")), ("id", id), ("error", Object([("code", Number("-32022")), ("message", String("Unsupported protocol version")), ("data", data)]))]))
+}
+
+json : U16, JsonValue -> Res
+json = |status, value| {
+	res = Res.bytes("application/json", value.to_str().to_utf8())
+	match status {
+		400 => res.with_status(400)
+		404 => res.with_status(404)
+		_ => res
+	}
+}
+
+cut : Str -> Str
+cut = |text| if (text.count_utf8_bytes() <= 100) text else Str.from_utf8_lossy(text.to_utf8().take_first(100))

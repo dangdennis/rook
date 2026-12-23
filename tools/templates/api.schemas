@@ -1,0 +1,3 @@
+
+    rows_json = [Route.content("application/json", create_body.schema.array())]
+    created_json = [Route.content("application/json", JsonSchema.of({ type: "object", required: ["id"], properties: { id: id_schema } }))]

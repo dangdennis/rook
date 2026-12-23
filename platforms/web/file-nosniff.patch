@@ -1,0 +1,47 @@
+Send nosniff with every file the host serves. The host answers static mounts
+itself, so the middleware that sets this header never sees them.
+
+diff --git a/src/file_server.rs b/src/file_server.rs
+index 13b25fd..555b58a 100644
+--- a/src/file_server.rs
++++ b/src/file_server.rs
+@@ -14,7 +14,7 @@ use hyper::body::{Body, Frame, SizeHint};
+ use hyper::header::{
+     ACCEPT_RANGES, ALLOW, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_LENGTH,
+     CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_MATCH, IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE,
+-    IF_UNMODIFIED_SINCE, LAST_MODIFIED, RANGE,
++    IF_UNMODIFIED_SINCE, LAST_MODIFIED, RANGE, X_CONTENT_TYPE_OPTIONS,
+ };
+ use hyper::{HeaderMap, Method, StatusCode};
+ use std::collections::BTreeMap;
+@@ -821,6 +821,10 @@ fn representation_headers(
+             .parse()
+             .expect("static content type is a valid header"),
+     );
++    headers.insert(
++        X_CONTENT_TYPE_OPTIONS,
++        hyper::header::HeaderValue::from_static("nosniff"),
++    );
+     headers.insert(
+         ETAG,
+         etag.parse()
+@@ -1432,6 +1436,19 @@ mod tests {
+         assert_eq!(parse_range(&repeated, 10), RangeSelection::Ignore);
+     }
+ 
++    #[test]
++    fn files_tell_browsers_not_to_guess_their_type() {
++        let headers = representation_headers(
++            "upload.txt",
++            1,
++            None,
++            "W/\"1\"",
++            CachePolicy::NoStore,
++            &Disposition::Inline,
++        );
++        assert_eq!(headers[X_CONTENT_TYPE_OPTIONS], "nosniff");
++    }
++
+     #[test]
+     fn attachment_filenames_cannot_inject_headers() {
+         let header = attachment_header("report\"\r\nX-Evil: yes.pdf");

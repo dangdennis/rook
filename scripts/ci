@@ -1,0 +1,26 @@
+#!/bin/sh
+# `mise run ci`: every check this machine can run, then what it left out and
+# one line to quote when merging. GitHub's workflows are started by hand, for
+# the checks another system has to run. Arguments go to `zig build ci`.
+set -u
+cd "$(dirname "$0")/.."
+result=pass
+mise exec -- zig build ci --summary failures "$@" || result=fail
+
+# The site's and manual's images, as Railway builds them.
+if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
+	images="skipped images: no running Docker daemon"
+else
+	images=""
+	for file in site/Dockerfile docs/Dockerfile; do
+		docker build --platform linux/amd64 -f "$file" . || result=fail
+	done
+fi
+
+echo
+mise exec -- zig build ci-skipped || result=fail
+if [ -n "$images" ]; then echo "$images"; fi
+commit=$(git rev-parse --short HEAD)
+if [ -n "$(git status --porcelain)" ]; then commit="$commit with uncommitted changes"; fi
+echo "Local CI: $result on $(uname -sm), $commit"
+[ "$result" = pass ]

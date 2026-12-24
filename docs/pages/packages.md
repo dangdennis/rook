@@ -18,7 +18,6 @@ Find the library you need and what to read next. A typical server starts with `r
 | [`rook-trace`](../../libraries/rook-trace/README.md) | Exporting traces |
 | [`llm`](../../libraries/llm/README.md) | Call Anthropic Messages, OpenAI Responses, or OpenAI-compatible Chat Completions, with function tools |
 | [`rook-s3`](../../libraries/rook-s3/README.md) | S3-compatible storage and signed URLs |
-| [`rook-crawl`](../../libraries/rook-crawl/README.md) | Fetching and parsing third-party pages |
 | [`rook-mcp`](../../libraries/rook-mcp/README.md) | Serving tools over the Model Context Protocol |
 | [`rook-temporal`](temporal.md) | A Temporal workflow client or worker |
 | [`rook-dbos`](dbos.md) | DBOS workflow submissions and messages through PostgreSQL, including atomic submission alongside an application write |
@@ -29,7 +28,7 @@ Find the library you need and what to read next. A typical server starts with `r
 
 These libraries need no platform, so any Roc app can use one without the rest of Rook:
 
-`rook`, `rook-log`, `rook-crawl`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace` and `llm`
+`rook`, `rook-log`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace` and `llm`
 
 Each version of each library is a [release](https://github.com/dangdennis/rook/releases) of its own, such as `rook-mail-0.1.0`. Its notes give the URL and a whole program that uses it. Put the URL in your app's header:
 

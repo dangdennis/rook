@@ -3,7 +3,8 @@ name: Release Rook
 # outside the repository on each system, then publishes the web platform the
 # sources pin, if its release is missing, and the Rook release of the version
 # in build.zig.zon with the notes in docs/changes. With `publish` off it stops
-# after the tests.
+# after the tests. The libraries that need no platform are also published one by
+# one, by "Publish Rook packages".
 on:
   workflow_dispatch:
     inputs:
@@ -95,3 +96,10 @@ jobs:
           (cd kit && sha256sum -c SHA256SUMS)
           gh release create "v$version" kit/*.tar.gz kit/SHA256SUMS --target "$GITHUB_SHA" --latest \
             --title "Rook $version" --notes-file "docs/changes/$version.md"
+  packages:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/rook-packages.yml
+    with:
+      publish: true

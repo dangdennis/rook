@@ -1,0 +1,65 @@
+#!/bin/sh
+# `zig build packages`: bundle each library that needs no platform from the
+# committed files, as an archive that any Roc app can import by its URL. A
+# library that names another gets that one's URL in its header, so everything
+# an app imports shares one copy of `rook`.
+#
+# Writes OUTPUT/NAME/HASH.tar.zst with its release notes, OUTPUT/NAME/notes.md,
+# its example with URLs in the header, OUTPUT/examples/NAME.roc, and
+# OUTPUT/order, the names with each library after the ones it names.
+set -eu
+cd "$(dirname "$0")/.."
+output=$1
+names="rook-log rook rook-crawl rook-mail rook-mcp rook-s3 rook-trace llm"
+repository=https://github.com/dangdennis/rook
+version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
+roc="$PWD/.tools/roc/roc"
+rm -rf "$output"
+mkdir -p "$output/examples" "$output/cache/roc/packages"
+output=$(cd "$output" && pwd)
+# The compiler reads the packages a header names from its cache, so put each
+# archive there: its URL works only after the release.
+export XDG_CACHE_HOME="$output/cache"
+ln -s "$PWD"/.cache/roc/packages/* "$output/cache/roc/packages/"
+printf "%s\n" $names >"$output/order"
+source=$(mktemp -d)
+trap 'rm -rf "$source"' EXIT
+git archive HEAD LICENSE libraries examples/packages | tar -xf - -C "$source"
+# Turns a library's path in a header into its URL.
+urls="$source/urls.sed"
+: >"$urls"
+for name in $names; do
+	directory="$source/libraries/$name"
+	sed -f "$urls" "$directory/main.roc" >"$source/main.roc"
+	mv "$source/main.roc" "$directory/main.roc"
+	if grep -E 'platform "|"\.\.?/' "$directory/main.roc" >&2; then
+		echo "$name names a platform, or a library that isn't packaged before it" >&2
+		exit 1
+	fi
+	cp "$source/LICENSE" "$directory/"
+	mkdir "$output/$name"
+	(cd "$directory" && "$roc" bundle --output-dir "$output/$name" main.roc README.md LICENSE >/dev/null)
+	archive=$(basename "$output/$name"/*.tar.zst)
+	url="$repository/releases/download/$name-$version/$archive"
+	(cd "$output/cache/roc/packages" && "$roc" unbundle "$output/$name/$archive" >/dev/null)
+	echo "s|\"[./]*\(libraries/\)\{0,1\}$name/main\.roc\"|\"$url\"|" >>"$urls"
+
+	example="$output/examples/$name.roc"
+	sed -f "$urls" "$source/examples/packages/$name.roc" >"$example"
+	cat >"$output/$name/notes.md" <<END
+\`$name\` for Roc $(cat .roc-version), on any platform. Roc downloads it when an app names this URL:
+
+\`\`\`
+$url
+\`\`\`
+
+A whole program that uses it, here on basic-cli:
+
+\`\`\`roc
+$(cat "$example")
+\`\`\`
+
+If you also import another Rook package, take both from the same version, so that they share one \`rook\`. [README]($repository/blob/$name-$version/libraries/$name/README.md)
+END
+	echo "$url"
+done

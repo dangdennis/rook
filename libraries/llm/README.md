@@ -8,7 +8,7 @@ A multi-provider LLM client for Roc 0.1.0. It supports:
 
 A request and its reply have the same shape whichever API answers, so an app can switch provider by changing the client. The package depends only on the shared `roc-lang/http` types. Your platform sends the requests, so the same code runs under basic-cli and the Rook web host.
 
-Add `libraries/llm/main.roc` to your app's packages as `llm`, then `import llm.Llm`. `JsonValue` comes from the rook package: `import rook.JsonValue`.
+Add the URL from an [`llm` release](https://github.com/dangdennis/rook/releases) to your app's packages as `llm`, or `libraries/llm/main.roc` in a Rook checkout, then `import llm.Llm`. `JsonValue` comes from the rook package: `import rook.JsonValue`.
 
 ```roc
 client = Llm.anthropic(api_key)?                 # or Llm.openai(key)?, Llm.openai_compatible({ base_url: "http://127.0.0.1:11434/v1", api_key: "" })?

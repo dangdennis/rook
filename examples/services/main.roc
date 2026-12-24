@@ -21,6 +21,8 @@ import jobs.Runner
 import auth.Channels
 import trace.Trace
 import mail.Mail
+import mail.Postmark
+import mail.Resend
 import rook.Duration
 import rook.Identity
 import rook.Io
@@ -60,8 +62,9 @@ init! = || {
 	if due.map(|j| j.id) != ["schedule/digest/3", "schedule/digest/2"] {
 		return Err(Exit(21.I64))
 	}
-	mail = Mail.resend("test") ? |_| Exit(20.I64)
-	resend = Io.{
+	resend = Resend.provider("test") ? |_| Exit(20.I64)
+	postmark = Postmark.provider("test") ? |_| Exit(20.I64)
+	mail_io = Io.{
 		send!: |req|
 			if Request.uri(req) == "https://api.resend.com/emails" and req.headers().any(|h| h.name == "Idempotency-Key" and h.value == "run-1") {
 				Ok(Response.from_status(200).with_body("{\"id\":\"fixture\"}".to_utf8()))
@@ -71,13 +74,17 @@ init! = || {
 		sleep!: |_| {},
 		now!: || Instant.from_unix_millis(0),
 	}
-	receipt = Mail.send!(
-		resend,
-		mail,
-		{ idempotency_key: "run-1", message: { from: "orders@example.org", to: ["test@example.org"], subject: "Receipt", text: "Ready" } },
-	) ? |_| Exit(22.I64)
-	if receipt != "fixture" {
+	message : Mail.Message
+	message = { from: "Orders <orders@example.org>", to: "test@example.org", subject: "Receipt", body: Text("Ready") }
+	if Mail.send!(mail_io, resend, { key: "run-1", message }) != Ok("fixture") {
+		return Err(Exit(22.I64))
+	}
+	# The fixture drops every other request, as a network that loses the response does.
+	if Mail.send!(mail_io, resend, { key: "run-2", message }) != Err(Retry(Duration.seconds(30))) {
 		return Err(Exit(23.I64))
+	}
+	if Mail.send!(mail_io, postmark, { key: "run-1", message }) != Err(Unconfirmed) {
+		return Err(Exit(28.I64))
 	}
 	channels = Channels.App.new({ key: "app", secret: "fixture" }) ? |_| Exit(24.I64)
 	channel = Channels.private_name(one)

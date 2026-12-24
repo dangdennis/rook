@@ -122,6 +122,14 @@ pub fn build(b: *Build) void {
     kit_test.dependOn(kit);
     r.top("kit-test", "Create, build and serve an app outside the repository with the packed kit (needs the network)", &.{kit_test});
 
+    // The libraries that need no platform, for any Roc app to import by URL.
+    const packages = r.exec(&.{ "scripts/packages", "zig-out/packages" });
+    packages.dependOn(&r.setup.step);
+    r.top("packages", "Bundle each library of HEAD that needs no platform into zig-out/packages, to import by URL", &.{packages});
+    const packages_test = r.exec(&.{ "scripts/test-packages", "zig-out/packages" });
+    packages_test.dependOn(packages);
+    r.top("packages-test", "Test each bundled library from its archive, and run its example from examples/packages", &.{packages_test});
+
     r.top("rook-docs", "Generate the Rook API docs into dist/docs/rook (open its index.html)", &.{r.roc(&.{ "docs", "--output=dist/docs/rook", "libraries/rook/main.roc" })});
 
     // Quality
@@ -149,7 +157,7 @@ pub fn build(b: *Build) void {
     r.top("audit", "Check the Cargo and npm lockfiles against published security advisories (needs the network)", &.{audit});
 
     // Every check this machine can run, so a pull request passes here before it merges.
-    for ([_]*Step{ tools_test, check_step, test_step }) |step| r.ci(step);
+    for ([_]*Step{ tools_test, check_step, test_step, packages_test }) |step| r.ci(step);
     if (r.builds_web) r.ci(kit_test) else r.ciSkip("kit-test", "the kit runs on Linux x86-64 and macOS on Apple silicon only.");
     const missing = for ([_][]const u8{ "rustup", "cargo", "protoc", "pg_ctl", "temporal" }) |program| {
         if (!r.onPath(program)) break program;

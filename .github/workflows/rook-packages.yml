@@ -1,0 +1,85 @@
+name: Publish Rook packages
+# Bundles each library that needs no platform (`zig build packages`), uses each
+# one from an app outside the repository, then publishes it as the release
+# NAME-VERSION, with the version in build.zig.zon. "Release Rook" runs this
+# too. A package that is already published is left alone. With `publish` off it
+# stops after the tests.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the packages when the tests pass
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        required: true
+permissions: {}
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
+        with:
+          version: 0.17.0
+      - name: Bundle each library and run its example from the bundle
+        run: zig build packages-test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: runner.os == 'Linux'
+        with:
+          name: rook-packages
+          path: |
+            zig-out/packages/order
+            zig-out/packages/*/*.tar.zst
+            zig-out/packages/*/notes.md
+          if-no-files-found: error
+  publish:
+    if: inputs.publish && github.ref_name == github.event.repository.default_branch
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rook-packages
+          path: packages
+      - name: Publish each package that has no release for this version
+        run: |
+          version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          new=()
+          # A package's header names the URLs of others, so check them all first.
+          while read -r name; do
+            tag="$name-$version"
+            archive=$(basename "packages/$name"/*.tar.zst)
+            if ! grep -qxF "$tag" <<< "$releases"; then
+              new+=("$name")
+            elif ! gh release view "$tag" --json assets --jq '.assets[].name' | grep -qxF "$archive"; then
+              echo "::error::$tag is published with other contents. Raise the version in build.zig.zon."
+              exit 1
+            fi
+          done < packages/order
+          for name in "${new[@]}"; do
+            gh release create "$name-$version" "packages/$name"/*.tar.zst --target "$GITHUB_SHA" --latest=false \
+              --title "$name $version" --notes-file "packages/$name/notes.md"
+          done

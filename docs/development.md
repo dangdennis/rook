@@ -47,6 +47,8 @@ to stream their output as they run.
 | `zig build fmt-check` | Check formatting |
 | `zig build tools` | Install `rocky` and `rook` (pinned packages, cached builds, throwaway PostgreSQL) into `zig-out/bin/` |
 | `zig build kit` | Pack the libraries and the `rook` command for each system into `zig-out/kit/`, as a release ships them |
+| `zig build packages` | Bundle each library that needs no platform into `zig-out/packages/`, to import by URL |
+| `zig build packages-test` | Test each of those from its archive, and run its example from `examples/packages` |
 | `zig build rook-docs` | Generate the Rook API docs into `dist/docs/rook` |
 | `zig build rook/test` | Test Rook's core, the manual, the starter and the SQLite counter |
 | `zig build examples/test` | Test the HTTP example and the todo example's in-process tests |

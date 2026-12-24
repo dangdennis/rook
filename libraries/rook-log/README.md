@@ -1,6 +1,6 @@
 # Rook Log
 
-A platform-independent Roc package for writing structured events. Add `log: "../rook-log/main.roc"` to your package dependencies and import `log.Log`.
+A platform-independent Roc package for writing structured events. Add the URL from a [`rook-log` release](https://github.com/dangdennis/rook/releases) to your package dependencies as `log`, or `../rook-log/main.roc` inside Rook, and import `log.Log`.
 
 ```roc
 import log.Log

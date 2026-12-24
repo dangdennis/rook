@@ -1,0 +1,30 @@
+#!/bin/sh
+# `zig build packages-test`: use the packages in PACKAGES the way another
+# project does. Each one checks and passes its own expectations from its
+# archive alone, and its example, which names it by URL, builds and prints
+# what its `# Prints:` line says.
+set -eu
+cd "$(dirname "$0")/.."
+packages=$(cd "$1" && pwd)
+roc="$PWD/.tools/roc/roc"
+export XDG_CACHE_HOME="$packages/cache"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Nothing here may come from the checkout.
+cp "$packages/examples"/*.roc "$work/"
+cd "$work"
+for example in *.roc; do
+	name=${example%.roc}
+	archive=$(basename "$packages/$name"/*.tar.zst .tar.zst)
+	main="$packages/cache/roc/packages/$archive/main.roc"
+	"$roc" check "$main"
+	"$roc" test "$main"
+	"$roc" build --output="$work/$name" "$example"
+	expected=$(sed -n 's/^# Prints: //p' "$example")
+	printed=$("./$name")
+	if [ "$printed" != "$expected" ]; then
+		echo "$name printed $printed, not $expected" >&2
+		exit 1
+	fi
+	echo "$name works from its URL"
+done

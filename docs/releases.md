@@ -14,6 +14,11 @@ release.
 - A release holds `rook-VERSION-SYSTEM.tar.gz` for each system: the libraries and
   the `rook` command, for an app in its own repository. `zig build kit` packs them, and
   the "Release Rook" workflow tests and publishes them with the notes in `docs/changes/`.
+- Each library that needs no platform is also a release of its own, `NAME-VERSION`,
+  such as `rook-mail-0.1.0`, which any Roc app can import by URL. `zig build packages`
+  bundles them, and the "Publish Rook packages" workflow tests and publishes them.
+  "Release Rook" runs it too. A published package is never replaced: a change needs a
+  new version.
 - The native web platform is built apart from the libraries. Its archives are
   tagged `rook-web-0.1-COMMIT`, and each Rook release pins one by its SHA-256.
 - Migrations already applied to a database keep working. Rook compares their
@@ -30,8 +35,8 @@ release.
 | `rook-auth`, `rook-auth-sqlite`, `rook-auth-postgres` | `rook-mcp`, `llm` |
 | `rook-s3`, `rook-crawl` | |
 
-A preview package is in the repository but is not part of the release, and
-release notes may leave out its changes. To move one into a release,
+A preview package is not covered by the release, even where it can be
+downloaded, and release notes may leave out its changes. To move one into a release,
 give it a README, review it against the [review guide](review.md), and use
 it in an example.
 

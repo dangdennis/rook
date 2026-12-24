@@ -1,6 +1,6 @@
 # Rook S3
 
-S3-compatible object storage (AWS Signature V4, path-style addressing) for Tigris, MinIO, R2 and S3. The package has no platform. The caller passes its effects in, so the same code runs on the Rook web host, on basic-cli and against a fake in a test. The effects are one `rook.Io` record, the same type for both packages.
+S3-compatible object storage (AWS Signature V4, path-style addressing) for Tigris, MinIO, R2 and S3. The package has no platform. The caller passes its effects in, so the same code runs on the Rook web host, on basic-cli and against a fake in a test. The effects are one `rook.Io` record, the same type that `rook-mail` takes.
 
 | Module | Contract |
 | --- | --- |

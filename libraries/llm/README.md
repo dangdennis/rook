@@ -123,8 +123,6 @@ match reply.stop {
 - `Rejected({ status, kind, message, retry_after_seconds })`: the provider answered with an error status. The record is `Llm.ApiError`.
 - `InvalidResponse(problem)`: a success status whose body could not be read.
 
-`InvalidInput`, `Transport` and `Rejected` have the same meaning in `rook-mail`.
-
 `Llm.describe(err)` gives one line for a log or a person: the status and the provider's message, cut at 300 bytes, never the request.
 
 ## Claude specifics

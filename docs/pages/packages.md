@@ -14,7 +14,7 @@ Find the library you need and what to read next. A typical server starts with `r
 | [`rook-auth-postgres`](../../libraries/rook-auth-postgres/README.md) | rook-auth's logins and sign-in limits, kept in PostgreSQL |
 | [`rook-sql`](../../libraries/rook-sql/README.md) | Connections, migrations and queries on SQLite or PostgreSQL, and a SQLite cache |
 | [`rook-jobs`](../../libraries/rook-jobs/README.md) | Durable background jobs on SQLite worked inside the web server: retries, signals, schedules, operator retry and cancel, and a step ledger |
-| [`rook-mail`](../../libraries/rook-mail/README.md) | Sending email |
+| [`rook-mail`](../../libraries/rook-mail/README.md) | Sending email through Resend, Postmark or a provider you write |
 | [`rook-trace`](../../libraries/rook-trace/README.md) | Exporting traces |
 | [`llm`](../../libraries/llm/README.md) | Call Anthropic Messages, OpenAI Responses, or OpenAI-compatible Chat Completions, with function tools |
 | [`rook-s3`](../../libraries/rook-s3/README.md) | S3-compatible storage and signed URLs |

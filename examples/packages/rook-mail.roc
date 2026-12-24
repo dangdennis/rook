@@ -13,6 +13,7 @@ import http.Response
 import rook.Instant
 import rook.Io
 import mail.Mail
+import mail.Resend
 
 io : Io
 io = Io.{
@@ -22,8 +23,8 @@ io = Io.{
 }
 
 main! = |_| {
-	client = Mail.resend("re_test") ? |_| Exit(1)
-	message = { from: "shop@example.com", to: ["you@example.com"], subject: "Receipt", text: "Thanks." }
-	id = Mail.send!(io, client, { idempotency_key: "order-1", message }) ? |_| Exit(1)
+	provider = Resend.provider("re_test") ? |_| Exit(1)
+	message = { from: "Shop <shop@example.com>", to: "you@example.com", subject: "Receipt", body: Text("Thanks.") }
+	id = Mail.send!(io, provider, { key: "order-1", message }) ? |_| Exit(1)
 	Stdout.line!(id)
 }

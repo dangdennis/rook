@@ -9,6 +9,7 @@ repository root after `mise run setup`.
 | [hello](hello/main.roc) | The smallest Rook server, with its middleware |
 | [todo](todo) | A todo app over SQLite with HTML pages, a JSON API, signed sessions, CSRF protection and in-process tests |
 | [http](http/main.roc) | Rook's request and response values without a server |
+| [packages](packages) | One small basic-cli program for each library that needs no platform. `zig build packages-test` runs each against the published form of its library |
 | [plain](plain/main.roc) | An app on the web platform with no framework, the baseline of `zig build examples/bench` |
 
 ```sh

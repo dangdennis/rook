@@ -49,6 +49,15 @@ Keep `vendor/rook` out of git and unpack the same release wherever you build.
 
 Apps build for Linux x86-64 and macOS 11 or later on Apple silicon.
 
+## Use one library
+
+`rook`, `rook-log`, `rook-crawl`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace`
+and `llm` need no platform, so any Roc 0.1.0 app can import one by its URL, on
+basic-cli for example, with nothing to unpack. Each has its own
+[release](https://github.com/dangdennis/rook/releases), such as `rook-mail-0.1.0`,
+with the URL and a whole program to copy. See
+[Import one library by URL](docs/pages/packages.md#import-one-library-by-url).
+
 ## Where things go
 
 - [libraries/](libraries) holds the Rook packages that apps import.

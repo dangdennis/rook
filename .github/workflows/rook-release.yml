@@ -97,9 +97,9 @@ jobs:
           gh release create "v$version" kit/*.tar.gz kit/SHA256SUMS --target "$GITHUB_SHA" --latest \
             --title "Rook $version" --notes-file "docs/changes/$version.md"
   packages:
-    needs: publish
+    needs: app
     permissions:
       contents: write
     uses: ./.github/workflows/rook-packages.yml
     with:
-      publish: true
+      publish: ${{ inputs.publish }}

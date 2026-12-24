@@ -3,8 +3,8 @@ import http.Response
 import Duration
 import Instant
 
-## The effects an outbound client needs, as `Fetch` in rook-crawl and `Bucket` in
-## rook-s3 take them:
+## The effects an outbound client needs, as `Bucket` in rook-s3 and `Mail` in
+## rook-mail take them:
 ##
 ## ```roc
 ## io = Io.{

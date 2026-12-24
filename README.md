@@ -51,8 +51,8 @@ Apps build for Linux x86-64 and macOS 11 or later on Apple silicon.
 
 ## Use one library
 
-`rook`, `rook-log`, `rook-crawl`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace`
-and `llm` need no platform, so any Roc 0.1.0 app can import one by its URL, on
+`rook`, `rook-log`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace` and `llm`
+need no platform, so any Roc 0.1.0 app can import one by its URL, on
 basic-cli for example, with nothing to unpack. Each has its own
 [release](https://github.com/dangdennis/rook/releases), such as `rook-mail-0.1.0`,
 with the URL and a whole program to copy. See

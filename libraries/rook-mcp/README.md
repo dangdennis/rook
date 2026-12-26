@@ -1,8 +1,40 @@
 # Rook MCP
 
-Serve tools to a model over the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) from a Rook app. The package has no platform: `Mcp.receive` reads one request and either answers it or hands the app a tool call, and `Mcp.reply` answers that call. Running the tool is the app's business, with whatever effects it has.
+Serve tools to a model over the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) from a Rook app. The package has no platform.
 
-Rook registers no tools or endpoint. An app supplies its own handlers and authenticates and authorizes each call. An empty handler list exposes no tools. Rook omits the optional `openWorldHint` because only the app knows which external systems a handler can reach.
+Rook registers no tools or endpoint. The app names each tool, and authenticates each call.
+
+## Routes as tools
+
+```roc
+mcp = {
+    tools = Mcp.toolset(
+        { name: "library", version: "1.0.0", instructions: "" },
+        [
+            Mcp.expose(list_books, { name: "list_books", description: "List my books.", scope: "books:read" }),
+            Mcp.expose(add_book, { name: "add_book", description: "Add a book.", scope: "books:write" }),
+        ],
+    )
+    Route.post("/mcp").handle(|i| tools.serve!({ request: i.request, scopes: i.context.scopes, context: i.context.app }))
+}
+```
+
+Put the endpoint behind a guard that checks the caller's token and makes the context of the exposed routes, such as rook-auth's `OAuth.require`. [Let agents use your app](../../docs/pages/agents.md) builds the whole thing.
+
+| Piece | Contract |
+| --- | --- |
+| `expose` | Makes a bound route a tool. Path, query and body fields become one object of arguments, with the route's schemas. The handler gets a new request without the caller's headers, and the route's own layers do not run. A route that cannot be a tool stops the app at startup. |
+| `scoped` | Adds a `Handler` of your own to a toolset, with the scope it needs. |
+| `toolset` | The tools of one endpoint. `with_error_handler` takes the app's own error handler. |
+| `serve!` | Lists and runs only tools whose scope is in `scopes`. Another tool of the set answers 403 with `insufficient_scope`. An error the app would answer with a 5xx comes back as `Err`, so the app logs it. |
+
+A JSON object is the tool's output as it is. Other JSON comes under `result`, plain text under `text` and a redirect under `location`. A 4xx answer is a tool error that the model reads.
+
+## Tools without routes
+
+`Mcp.receive` reads one request and either answers it or hands the app a tool call, and `Mcp.reply` answers that call. Running the tool is the app's business, with whatever effects it has.
+
+An empty handler list exposes no tools. Rook omits the optional `openWorldHint` because only the app knows which external systems a handler can reach.
 
 ```roc
 # Each tool carries the function that runs it, so the list and the

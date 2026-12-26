@@ -11,6 +11,7 @@ import "pages/web.md" as p_web : Str
 import "pages/sql.md" as p_sql : Str
 import "pages/durability.md" as p_durability : Str
 import "pages/temporal.md" as p_temporal : Str
+import "pages/agents.md" as p_agents : Str
 import "pages/dbos.md" as p_dbos : Str
 import "pages/packages.md" as p_packages : Str
 import "pages/resources.md" as p_resources : Str
@@ -31,6 +32,7 @@ Manual :: [].{
 		{ path: "/guide/web.html", label: "Render pages and test forms", group: "Build an app", source: p_web },
 		{ path: "/guide/sql.html", label: "Store data with SQL", group: "Build an app", source: p_sql },
 		{ path: "/guide/durability.html", label: "Handle retries and background work", group: "Build an app", source: p_durability },
+		{ path: "/guide/agents.html", label: "Let agents use your app", group: "Build an app", source: p_agents },
 		{ path: "/guide/dbos.html", label: "DBOS", group: "Choose a workflow", source: p_dbos },
 		{ path: "/guide/temporal.html", label: "Temporal", group: "Choose a workflow", source: p_temporal },
 		{ path: "/guide/routing.html", label: "HTTP and routing", group: "Look it up", source: p_routing },

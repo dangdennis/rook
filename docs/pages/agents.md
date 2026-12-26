@@ -15,7 +15,7 @@ It prints a password for the accounts `ann` and `ben`. Give an agent on the same
 `examples/agents/Web.roc` binds its routes as usual, then names three of them:
 
 ```roc
-Mcp.expose(list_books, { name: "list_books", description: "List the user's books and whether each is finished.", scope: "books:read" })
+Mcp.expose(list_books, { name: "list_books", description: "List the user's books and whether each is finished.", scopes: ["books:read"] })
 ```
 
 The route's path, query and body fields become the tool's arguments, with the schemas the route already has. The tool runs the route's handler, so validation and ownership are the ones you've already written. The fourth route removes a book. It isn't in the list, so no agent can see it or call it.
@@ -49,7 +49,7 @@ Add `OAuth.csrf_exempt` and `/mcp` to the paths that `Csrf.middleware` skips. Ag
 
 | Limit | What it means |
 | --- | --- |
-| Scope | An agent sees and calls only the tools whose scope the person approved. A call to another gets 403 and names the missing scope. |
+| Scope | An agent sees and calls only the tools whose scopes the person approved. A call to another gets 403 and names the scopes it needs. |
 | Account | The token belongs to the account that approved it. Your handler gets that owner and nothing the agent sent. |
 | Address | Tokens work only at your endpoint. |
 | Time | An access token lasts an hour. The agent renews it without the person for 30 days, and then has to ask again. |

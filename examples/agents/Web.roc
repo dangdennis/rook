@@ -134,9 +134,9 @@ agent_endpoint = {
 	tools = Mcp.toolset(
 		{ name: "reading-list", version: "1.0.0", instructions: "The user's reading list. Look before you add a book, so that none is there twice." },
 		[
-			Mcp.expose(list_books, { name: "list_books", description: "List the user's books and whether each is finished.", scope: "books:read" }),
-			Mcp.expose(add_book, { name: "add_book", description: "Add a book to the reading list.", scope: "books:write" }),
-			Mcp.expose(finish_book, { name: "finish_book", description: "Mark a book as finished.", scope: "books:write" }),
+			Mcp.expose(list_books, { name: "list_books", description: "List the user's books and whether each is finished.", scopes: ["books:read"] }),
+			Mcp.expose(add_book, { name: "add_book", description: "Add a book to the reading list.", scopes: ["books:write"] }),
+			Mcp.expose(finish_book, { name: "finish_book", description: "Mark a book as finished.", scopes: ["books:write"] }),
 		],
 	)
 	Route.post("/mcp").handle(|i| tools.serve!({ request: i.request, scopes: i.context.scopes, context: i.context.reader }))

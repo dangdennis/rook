@@ -11,8 +11,8 @@ mcp = {
     tools = Mcp.toolset(
         { name: "library", version: "1.0.0", instructions: "" },
         [
-            Mcp.expose(list_books, { name: "list_books", description: "List my books.", scope: "books:read" }),
-            Mcp.expose(add_book, { name: "add_book", description: "Add a book.", scope: "books:write" }),
+            Mcp.expose(list_books, { name: "list_books", description: "List my books.", scopes: ["books:read"] }),
+            Mcp.expose(add_book, { name: "add_book", description: "Add a book.", scopes: ["books:write"] }),
         ],
     )
     Route.post("/mcp").handle(|i| tools.serve!({ request: i.request, scopes: i.context.scopes, context: i.context.app }))

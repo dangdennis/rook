@@ -2,7 +2,7 @@
 
 A route that already works for your pages or your API can also be a tool for an agent such as Claude. The agent's owner signs in to your app, sees what the agent asks for, and approves it. You choose the routes; nothing is a tool until you say so.
 
-The example is a small reading list. Start it from the repository root:
+The example is a small reading list. Start it from a [checkout of Rook](setup.md):
 
 ```sh
 zig build examples/agents

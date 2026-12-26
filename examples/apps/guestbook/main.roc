@@ -7,7 +7,6 @@ app [Context, program] {
 	sql: "../../../libraries/rook-sql/main.roc",
 }
 
-import pf.Sqlite
 import rook.Body
 import rook.JsonSchema
 import rook.Layer
@@ -15,13 +14,14 @@ import rook.Route
 import rook.Res
 import host.Serve
 import host.Starter
+import sql.Checked
 import sql.Database
 import sql.Migrate
+import sql.SQLite
 import Messages
 import Views
-import "migrations/0001_messages.sql" as schema : Str
 
-Context : Serve.Running({ db : Sqlite.Db })
+Context : Serve.Running({ db : Messages.Db })
 
 home = Route.get("/")
 
@@ -49,8 +49,8 @@ init! = || {
 		SQLite(pool) => pool
 		PostgreSQL(_) => return Err(Exit(1.I64))
 	}
-	Migrate.apply!(db, [{ version: 1.I64, statements: [schema] }]) ? |_| Exit(2.I64)
-	Ok({ db: db })
+	Migrate.apply!(db, Messages.migrations) ? |_| Exit(2.I64)
+	Ok({ db: Checked.on(SQLite.pool(db)) })
 }
 
 actions = [home.handle(wall!), sign.handle(sign!)]

@@ -27,6 +27,13 @@ jobs:
         run: |
           asset=$(jq -er .asset platforms/web/package.json)
           echo "$(jq -er .sha256 platforms/web/package.json)  platforms/web/dist/$asset" | sha256sum -c -
+      - name: Check that the README and the manual download this version
+        run: |
+          version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
+          test -s "docs/changes/$version.md"
+          for page in README.md docs/pages/quickstart.md; do
+            grep -qF "/download/v$version/rook-$version-" "$page" || { echo "::error::$page doesn't download $version"; exit 1; }
+          done
       - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
         with:
           version: 0.17.0

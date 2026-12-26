@@ -42,20 +42,32 @@ program = Serve.program({
 	config!: || {
 		# `joy dev` picks the port and gives it to the server in PORT.
 		port = Settings.port!("PORT", 8000) ? |InvalidSetting(message)| Fail(message)
-		Ok(
+		config =
 			Server.default_config
 				.with_listen({ host: "127.0.0.1", port })
 				.with_request_body_limit(16 * 1024)
-				|> Serve.static_files([{ at: "/client", dir: "dist/client" }]),
+		Ok(
+			match mode(assets_file!()) {
+				Built => Serve.static_files(config, [{ at: "/client", dir: "dist/client" }])
+				HotReload => config
+			},
 		)
 	},
 	init!: || {
 		db = Store.open!(Env.var_str!("POTLUCK_DB") ?? "potluck.db") ? |_| Fail("cannot open the database")
-		assets = Env.var_str!("JOY_ASSETS_JSON") ?? "dist/assets.json"
-		names = read_names!(assets)?
-		Ok({ db, names, edge: edge(if (assets.contains("/.joy/dev/")) HotReload else Built) })
+		file = assets_file!()
+		names = read_names!(file)?
+		Ok({ db, names, edge: edge(mode(file)) })
 	},
 })
+
+## `joy build` writes the browser's files to dist/. `joy dev` names a list of its
+## own in JOY_ASSETS_JSON, and serves the files itself.
+assets_file! : () => Str
+assets_file! = || Env.var_str!("JOY_ASSETS_JSON") ?? "dist/assets.json"
+
+mode : Str -> [Built, HotReload]
+mode = |file| if (file.contains("/.joy/dev/")) HotReload else Built
 
 web =
 	App.new([Api.board.handle(board!), Api.add.body(Body.json(new_dish)).handle(add!), Api.remove.handle(remove!)])
@@ -67,10 +79,10 @@ web =
 ## Joy's runtime compiles WebAssembly, which a policy has to allow by name. Under
 ## `joy dev` the page also listens for new builds on a port of Joy's own.
 edge : [Built, HotReload] -> Edge.Config
-edge = |mode| {
+edge = |serving| {
 	csp = Csp.same_origin.script_src(["'self'", "'wasm-unsafe-eval'"])
 	content_security_policy =
-		match mode {
+		match serving {
 			Built => csp
 			HotReload => csp.connect_src(["'self'", "http://localhost:*"])
 		}

@@ -35,25 +35,24 @@ Number bounds include their ends. Arrays check each item in order and stop at th
 
 ## Typed routes, briefly
 
-Every route in a feature works the way [HTTP and routing](routing.md) describes: the handler receives typed `input.params`, and `href` takes the same value to build the link. In the shop's single-capture detail route that value is an `Orders.Id`, not a record. A generated feature's `Id` wraps a `Slug` (1 to 64 bytes of `a`-`z`, `0`-`9` and `-`), so malformed IDs answer 400 before your code runs. Deciding whether an ID exists, and whether this user may see it, is still your call. The Tool Crib app in `apps/toolcrib/CatalogWeb.roc` shows a complete handler.
+Every route in a feature works the way [HTTP and routing](routing.md) describes: the handler receives typed `input.params`, and `href` takes the same value to build the link. In the shop's single-capture detail route that value is an `Orders.Id`, not a record. A generated feature's `Id` wraps a `Slug` (1 to 64 bytes of `a`-`z`, `0`-`9` and `-`), so malformed IDs answer 400 before your code runs. Deciding whether an ID exists, and whether this user may see it, is still your call. The Tool Crib app in `examples/apps/toolcrib/CatalogWeb.roc` shows a complete handler.
 
 ## See every route
 
-From the Rook repository root, build the CLI if you haven't already, then inspect the checked-in shop:
+Inspect the shop from the directory that holds `vendor` and `shop`:
 
 ```sh
-zig build tools
-./zig-out/bin/rook -C examples/shop routes
-./zig-out/bin/rook -C examples/shop openapi > openapi.json
+vendor/rook/bin/rook -C shop routes
+vendor/rook/bin/rook -C shop openapi > openapi.json
 ```
 
-The routes command prints a table including `GET /orders`. The second writes JSON to `openapi.json` in the repository root. To exercise the shop over HTTP, run `zig build rook/test-shop` with port 8000 free.
+The routes command prints a table including `GET /orders`. The second writes JSON to `openapi.json` in that directory.
 
 Both inspection commands run your compiled app in a mode that exits before it touches a database or a port. The OpenAPI 3.1 document covers every endpoint, path and query parameter, body type, response, status and redirect, straight from the declarations in your code, so it stays honest as you change them.
 
 ## Grow the feature
 
-Pull code out when another feature needs a domain operation or the view gets hard to follow, not before. Later resources keep extending the starter's actions and migrations, and the generator won't overwrite a feature that already exists or start-up code it doesn't recognise. If your entry point is custom, copy the imports, action registry, migration list and inspection hook from `apps/storefront/main.roc`.
+Pull code out when another feature needs a domain operation or the view gets hard to follow, not before. Later resources keep extending the starter's actions and migrations, and the generator won't overwrite a feature that already exists or start-up code it doesn't recognise. If your entry point is custom, copy the imports, action registry, migration list and inspection hook from `examples/apps/storefront/main.roc`.
 
 Handlers get a record with `params`, `request` and `context`; start-up returns `{ db: db }`, so a feature reads `input.context.db`. Describe an operation with `route.document({ name, body, responses })`, or `.document({ name, responses })` when the route already declares its body.
 

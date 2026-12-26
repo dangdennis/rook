@@ -4,15 +4,15 @@ The shop stores your orders in a SQLite file. Restart the app and read the same 
 
 ## Read an order after a restart
 
-Stop the shop with Ctrl+C. From the repository root, run the same command again:
+Stop the shop with Ctrl+C, then run the same command again:
 
 ```sh
-zig build rook/shop
+vendor/rook/bin/rook -C shop dev
 ```
 
-Reopen [http://127.0.0.1:8000/api/orders/first](http://127.0.0.1:8000/api/orders/first), substituting your ID if you used a different one. The order is still there. The app creates `examples/shop/shop.sqlite` on its first run and reuses it when it restarts.
+Reopen [http://127.0.0.1:3000/api/orders/first](http://127.0.0.1:3000/api/orders/first), substituting your ID if you used a different one. The order is still there. The app creates `shop/shop.sqlite` on its first run and reuses it when it restarts.
 
-Read `find!` in `Orders.roc`. It selects from `resource_orders`, binds the requested ID, and returns the row to either the HTML or JSON view. The migration under `migrations/` defines that table. Rook applies the same migration list each time the app starts but only runs entries it hasn't recorded yet.
+Read `find!` in `shop/Orders.roc`. It selects from `resource_orders`, binds the requested ID, and returns the row to either the HTML or JSON view. The migration under `migrations/` defines that table. Rook applies the same migration list each time the app starts but only runs entries it hasn't recorded yet.
 
 ## SQLite
 
@@ -76,6 +76,8 @@ When several reads need to agree, `SQLite.snapshot!(db, |tx| ...)` starts a tran
 You don't need PostgreSQL for the shop walkthrough. If your app already uses PostgreSQL, no other platform or driver is needed: the pool is in the web platform every Rook app uses.
 
 Give each app its own database and point it there with the usual `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` and `PGPASSWORD`. For a remote server, set `PGSSLMODE=verify-full` and `PGSSLROOTCERT` to your CA bundle, and the pool checks the certificate and host name. On loopback, `PGSSLMODE=disable` is fine for development. Each server process opens up to 16 connections; set `ROOK_PG_CONNECTIONS` to change that.
+
+The counter example runs on either database. From a [checkout](setup.md):
 
 ```sh
 ROOK_BACKEND=postgres zig build rook/counter

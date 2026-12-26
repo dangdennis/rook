@@ -1,6 +1,6 @@
 # Rook Auth PostgreSQL
 
-Keeps [rook-auth](../rook-auth/README.md)'s logins and failure counts in PostgreSQL, on the Rook native web platform. Import `rook-auth-postgres/main.roc` as `authdb`. Keep `rook`, `rook-sql` and `rook-auth` alongside it when copying the package.
+Keeps [rook-auth](../rook-auth/README.md)'s logins, failure counts and connected agents in PostgreSQL, on the Rook native web platform. Import `rook-auth-postgres/main.roc` as `authdb`. Keep `rook`, `rook-sql` and `rook-auth` alongside it when copying the package.
 
 ```roc
 import authdb.PostgresAuth
@@ -16,6 +16,8 @@ auth = Auth.local({ storage: PostgresAuth.storage(db), owner: "reader", account,
 | `logins(db)` | A `Logins.Storage` on the `rook_sessions` table. |
 | `throttle(db)` | A `Throttle.Storage` on the `rook_throttle` table. |
 | `schema` | Both tables and the owner index. Add it to your migrations as one version. |
+| `oauth(db)` | An `OAuth.Storage` on tables named `rook_oauth_...`. |
+| `oauth_schema` | Those tables. Add them as a migration version of their own if people can connect agents. |
 
 Each operation is one transaction with the deadline of the `Postgres` handle. Every value is a bound parameter of a `Statement`. `list!` returns at most 1000 logins of an account.
 

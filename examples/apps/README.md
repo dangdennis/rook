@@ -6,7 +6,7 @@ Start with [Tempo](tempo/main.roc) to see a whole Rook app on one screen. Read d
 | --- | --- | --- | --- |
 | [Tempo](tempo/main.roc) | 1 Roc file | GET /?bpm=137 | A typed query, a calculation and a JSON response fit in one file. |
 | [Pocket Vietnamese](phrasebook/main.roc) | 2 Roc files | Open / and choose **With Grandpa** | A contributor can edit the bilingual chapters in [Phrases.roc](phrasebook/Phrases.roc) without touching routes or HTML. |
-| [Guestbook](guestbook/main.roc) | 3 Roc files and 1 SQL migration | Open /, leave a note and reload | [Messages.roc](guestbook/Messages.roc) validates and saves entries. [Views.roc](guestbook/Views.roc) renders the form and escapes visitor text. |
+| [Guestbook](guestbook/main.roc) | 3 Roc files and 1 SQL migration | Open /, leave a note and reload | [Messages.roc](guestbook/Messages.roc) validates and saves entries, with SQL that the compiler checks against the migration. [Views.roc](guestbook/Views.roc) renders the form and escapes visitor text. |
 | [Tool Crib](toolcrib/main.roc) | 5 Roc files and 3 SQL migrations | Browse /, then try the member API | A public catalog and private lending operations have different callers and rules. Separate modules keep those boundaries visible. |
 
 ## Run an app

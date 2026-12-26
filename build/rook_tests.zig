@@ -44,6 +44,9 @@ const Tests = struct {
         });
         t.top("rook/test-routes", "Test fluent routes: catalog, OpenAPI, HTTP round trips and compile-time rejections", routes, true);
 
+        const checked = t.native(t.suite(&.{"sql"}, true, &.{s.app("checked-sql-tests", "tests/sql/main.roc")}));
+        t.top("rook/test-sql", "Test queries that the compiler checks: rows from SQLite, and compile-time rejections", checked, true);
+
         const dbos_worker = r.run(&.{ "cargo", "build", "--release", "--locked", "--quiet", "--manifest-path", "examples/dbos/worker/Cargo.toml", "--target-dir", ".cache/rook-dbos-worker" });
         dbos_worker.setName("cargo build rook-dbos-worker");
         const dbos = t.native(t.pgSuite(&.{ "dbos", ".cache/rook-dbos-worker/release/rook-dbos-worker", ".build/dbos", ".build/counter" }, false, &.{
@@ -130,7 +133,7 @@ const Tests = struct {
     fn command(t: *Tests, postgres: bool, args: []const []const u8, tool: bool, needs: []const *Step) *Step {
         const r = t.steps.r;
         const driver = t.harness orelse ".build/rook-tests";
-        const independent = std.mem.eql(u8, args[0], "routes") or std.mem.eql(u8, args[0], "features");
+        const independent = std.mem.eql(u8, args[0], "routes") or std.mem.eql(u8, args[0], "sql") or std.mem.eql(u8, args[0], "features");
         const run = if (independent and r.b.graph.environ_map.get("ROCKY_PARALLEL_BUILDS") != null) parallel: {
             const cmd = r.captured();
             cmd.setCwd(r.b.path("."));

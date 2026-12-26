@@ -27,6 +27,10 @@ const check_roots = [_][]const u8{
     "libraries/rook-mcp/main.roc",
     "libraries/llm/main.roc",
     "libraries/llm/example/main.roc",
+    "libraries/stripe/main.roc",
+    "libraries/stripe/generate/main.roc",
+    "libraries/stripe/tests/main.roc",
+    "libraries/sdkgen/main.roc",
     "platforms/web/tests/main.roc",
     "tests/mcp/main.roc",
 };
@@ -48,6 +52,8 @@ const test_roots = [_][]const u8{
     "libraries/rook-mail/main.roc",
     "libraries/rook-trace/main.roc",
     "libraries/llm/main.roc",
+    "libraries/stripe/main.roc",
+    "libraries/sdkgen/main.roc",
     "tests/mcp/main.roc",
 };
 
@@ -142,6 +148,14 @@ pub fn build(b: *Build) void {
     r.top("fmt", "Format all Roc sources", &.{r.roc(&([_][]const u8{"fmt"} ++ roc_dirs))});
     r.top("fmt-check", "Check formatting without changing files", &.{r.roc(&([_][]const u8{ "fmt", "--check" } ++ roc_dirs))});
 
+    // Stripe: the generated resource modules, the generator and the fixture tests
+    const stripe_generator = r.buildApp("libraries/stripe/generate/main.roc", "dist/stripe-generate", &.{});
+    r.top("stripe/generate", "Regenerate the Stripe package's resource modules from Stripe's pinned OpenAPI spec (downloads it once)", &.{r.after(r.exec(&.{ "./dist/stripe-generate", "write" }), stripe_generator)});
+    const stripe_check = r.after(r.exec(&.{ "./dist/stripe-generate", "check" }), stripe_generator);
+    r.top("stripe/check", "Fail if the Stripe package's generated modules differ from what the spec and config make", &.{stripe_check});
+    const stripe_test = r.after(r.exec(&.{"./dist/stripe-tests"}), r.buildApp("libraries/stripe/tests/main.roc", "dist/stripe-tests", &.{}));
+    r.top("stripe/test", "Run the Stripe package's calls against Stripe's fixtures through a fake send function", &.{stripe_test});
+
     // The manual, website, examples and their suites
     @import("build/rook.zig").add(&r);
     // The gallery apps, the small examples and their suites
@@ -155,7 +169,7 @@ pub fn build(b: *Build) void {
     r.top("audit", "Check the Cargo and npm lockfiles against published security advisories (needs the network)", &.{audit});
 
     // Every check this machine can run, so a pull request passes here before it merges.
-    for ([_]*Step{ tools_test, check_step, test_step, packages_test }) |step| r.ci(step);
+    for ([_]*Step{ tools_test, check_step, test_step, stripe_test, stripe_check, packages_test }) |step| r.ci(step);
     if (r.builds_web) r.ci(kit_test) else r.ciSkip("kit-test", "the kit runs on Linux x86-64 and macOS on Apple silicon only.");
     const missing = for ([_][]const u8{ "rustup", "cargo", "protoc", "pg_ctl", "temporal" }) |program| {
         if (!r.onPath(program)) break program;

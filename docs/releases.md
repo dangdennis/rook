@@ -32,7 +32,7 @@ release.
 | --- | --- |
 | `rook`, `rook-server`, `rook-log` | `rook-dbos`, `rook-temporal`, `rook-worker` |
 | `rook-sql`, `rook-jobs` | `rook-mail`, `rook-trace` |
-| `rook-auth`, `rook-auth-sqlite`, `rook-auth-postgres` | `rook-mcp`, `llm` |
+| `rook-auth`, `rook-auth-sqlite`, `rook-auth-postgres` | `rook-mcp`, `llm`, `stripe` |
 | `rook-s3` | |
 
 A preview package is not covered by the release, even where it can be

@@ -18,6 +18,7 @@ pub const check_roots = [_][]const u8{
     "apps/storefront/main.roc", "hello/main.roc",
     "todo/main.roc",            "todo/tests.roc",
     "http/main.roc",            "plain/main.roc",
+    "agents/main.roc",          "agents/tests.roc",
     "tests/main.roc",
 };
 
@@ -84,13 +85,18 @@ pub fn add(r: *Rocky, native: bool) void {
     const tests = s.suite("examples", false, false, &.{
         s.app("http", "http/main.roc"),
         s.app("todo-tests", "todo/tests.roc"),
+        s.app("agents-tests", "agents/tests.roc"),
+        s.app("agents", "agents/main.roc"),
     });
-    r.top("examples/test", "Test the HTTP example and the todo example's in-process tests", &.{tests});
+    r.top("examples/test", "Test the HTTP example and the in-process tests of the todo and agents examples", &.{tests});
     r.ci(tests);
 
     const todo = s.serve("todo", "todo/main.roc");
     todo.setEnvironmentVariable("TODO_DB", ".build/todo.db");
     r.top("examples/todo", "Serve the todo example on 127.0.0.1:8000, keeping its database in examples/.build/ (Ctrl-C stops)", &.{&todo.step});
+    const agents = s.serve("agents", "agents/main.roc");
+    agents.setEnvironmentVariable("AGENTS_DB", ".build/agents.sqlite");
+    r.top("examples/agents", "Serve the agents example on 127.0.0.1:8000, keeping its database in examples/.build/ (Ctrl-C stops)", &.{&agents.step});
     r.top("examples/hello", "Serve the hello example on 127.0.0.1:8000 (Ctrl-C stops)", &.{&s.serve("hello", "hello/main.roc").step});
 
     const smoke = s.http(&.{"smoke"}, false, &.{s.app("todo", "todo/main.roc")});

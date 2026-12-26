@@ -1,11 +1,13 @@
 import auth.Auth
 import auth.Logins
+import auth.OAuth
 import auth.Throttle
 import sql.Postgres
 import sql.Statement
 
 ## rook-auth's storage in PostgreSQL, in the tables `rook_sessions` and `rook_throttle`.
-## Add `schema` to your migrations as one version.
+## Add `schema` to your migrations as one version, and `oauth_schema` as another if
+## people can connect agents.
 PostgresAuth :: [].{
 
 	## Applied migrations are compared with these texts byte for byte, so never reformat
@@ -18,6 +20,18 @@ PostgresAuth :: [].{
 
 	throttle_schema : List(Str)
 	throttle_schema = ["CREATE TABLE rook_throttle (digest TEXT PRIMARY KEY, failures BIGINT NOT NULL, ends BIGINT NOT NULL)"]
+
+	## For `oauth`, in tables named `rook_oauth_...`.
+	oauth_schema : List(Str)
+	oauth_schema = [
+		"CREATE TABLE rook_oauth_clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirects TEXT NOT NULL, created BIGINT NOT NULL)",
+		"CREATE TABLE rook_oauth_codes (digest TEXT PRIMARY KEY, client TEXT NOT NULL, owner TEXT NOT NULL, redirect TEXT NOT NULL, challenge TEXT NOT NULL, resource TEXT NOT NULL, scope TEXT NOT NULL, expires BIGINT NOT NULL)",
+		"CREATE INDEX rook_oauth_code_client ON rook_oauth_codes(client)",
+		"CREATE TABLE rook_oauth_connections (id TEXT PRIMARY KEY, client TEXT NOT NULL, owner TEXT NOT NULL, resource TEXT NOT NULL, scope TEXT NOT NULL, code TEXT NOT NULL UNIQUE, access TEXT NOT NULL UNIQUE, access_expires BIGINT NOT NULL, refresh TEXT NOT NULL UNIQUE, created BIGINT NOT NULL, expires BIGINT NOT NULL)",
+		"CREATE INDEX rook_oauth_connection_owner ON rook_oauth_connections(owner)",
+		"CREATE INDEX rook_oauth_connection_client ON rook_oauth_connections(client)",
+		"CREATE TABLE rook_oauth_replaced (refresh TEXT PRIMARY KEY, connection TEXT NOT NULL, expires BIGINT NOT NULL)",
+	]
 
 	storage : Postgres -> Auth.Storage
 	storage = |db| { logins: PostgresAuth.logins(db), throttle: PostgresAuth.throttle(db) }
@@ -75,6 +89,136 @@ PostgresAuth :: [].{
 					},
 				],
 			),
+	}
+
+	oauth : Postgres -> OAuth.Storage
+	oauth = |db| OAuth.Storage.{
+		add_client!: |{ client, now, stale, capacity }| {
+			at = now.to_str()
+			oldest = stale.to_str()
+			most = capacity.to_str()
+			id = client.id
+			name = client.name
+			redirects = Json.to_str(client.redirects)
+			cleared : Statement
+			cleared =
+				\\DELETE FROM rook_oauth_clients k WHERE k.created <= ${oldest}::bigint
+				\\ AND NOT EXISTS (SELECT 1 FROM rook_oauth_codes c WHERE c.client = k.id)
+				\\ AND NOT EXISTS (SELECT 1 FROM rook_oauth_connections c WHERE c.client = k.id)
+			added : Statement
+			added =
+				\\INSERT INTO rook_oauth_clients(id, name, redirects, created)
+				\\SELECT ${id}, ${name}, ${redirects}, ${at}::bigint
+				\\ WHERE (SELECT COUNT(*) FROM rook_oauth_clients) < ${most}::bigint
+				\\RETURNING id
+			rows : List({ id : Str })
+			rows = db.transaction!(["LOCK TABLE rook_oauth_clients IN SHARE ROW EXCLUSIVE MODE", cleared, added]) ? |_| Unavailable
+			Ok(if (rows.is_empty()) Full else Added)
+		},
+		client!: |id| {
+			rows : List({ name : Str, redirects : Str })
+			rows = db.query!("SELECT name, redirects FROM rook_oauth_clients WHERE id = ${id}") ? |_| Unavailable
+			match rows {
+				[{ name, redirects }] => {
+					addresses : List(Str)
+					addresses = Json.parse(redirects) ? |_| Unavailable
+					Ok(Some({ id, name, redirects: addresses }))
+				}
+				_ => Ok(None)
+			}
+		},
+		add_code!: |{ code, client, owner, redirect, challenge, resource, scope, now, expires }| {
+			at = now.to_str()
+			until = expires.to_str()
+			added : Statement
+			added =
+				\\INSERT INTO rook_oauth_codes(digest, client, owner, redirect, challenge, resource, scope, expires)
+				\\VALUES (${code}, ${client}, ${owner}, ${redirect}, ${challenge}, ${resource}, ${scope}, ${until}::bigint)
+			run!(db, ["DELETE FROM rook_oauth_codes WHERE expires <= ${at}::bigint", added])
+		},
+		redeem!: |{ code, client, redirect, challenge, resource, now, id, access, access_expires, refresh, expires }| {
+			at = now.to_str()
+			access_until = access_expires.to_str()
+			until = expires.to_str()
+			ended : Statement
+			ended = "DELETE FROM rook_oauth_connections WHERE code = ${code} OR expires <= ${at}::bigint"
+			started : Statement
+			started =
+				\\WITH taken AS (
+				\\ DELETE FROM rook_oauth_codes
+				\\ WHERE digest = ${code} AND client = ${client} AND redirect = ${redirect}
+				\\  AND challenge = ${challenge} AND resource = ${resource} AND expires > ${at}::bigint
+				\\ RETURNING owner, scope
+				\\)
+				\\INSERT INTO rook_oauth_connections(id, client, owner, resource, scope, code, access, access_expires, refresh, created, expires)
+				\\SELECT ${id}, ${client}, owner, ${resource}, scope, ${code}, ${access}, ${access_until}::bigint, ${refresh}, ${at}::bigint, ${until}::bigint
+				\\FROM taken RETURNING scope
+			rows : List({ scope : Str })
+			rows = db.transaction!([ended, started]) ? |_| Unavailable
+			match rows {
+				[row] => Ok(Granted(row.scope))
+				_ => Ok(Refused)
+			}
+		},
+		refresh!: |{ refresh, client, resource, now, access, access_expires, next }| {
+			at = now.to_str()
+			access_until = access_expires.to_str()
+			reused : Statement
+			reused =
+				\\DELETE FROM rook_oauth_connections WHERE client = ${client}
+				\\ AND id IN (SELECT connection FROM rook_oauth_replaced WHERE refresh = ${refresh})
+			replaced : Statement
+			replaced =
+				\\WITH moved AS (
+				\\ UPDATE rook_oauth_connections SET refresh = ${next}, access = ${access},
+				\\  access_expires = LEAST(${access_until}::bigint, expires)
+				\\ WHERE refresh = ${refresh} AND client = ${client} AND resource = ${resource} AND expires > ${at}::bigint
+				\\ RETURNING id, scope, access_expires, expires
+				\\), kept AS (
+				\\ INSERT INTO rook_oauth_replaced(refresh, connection, expires) SELECT ${refresh}, id, expires FROM moved
+				\\)
+				\\SELECT scope, access_expires FROM moved
+			rows : List({ scope : Str, access_expires : I64 })
+			rows = db.transaction!([reused, "DELETE FROM rook_oauth_replaced WHERE expires <= ${at}::bigint", replaced]) ? |_| Unavailable
+			match rows {
+				[row] => Ok(Granted(row))
+				_ => Ok(Refused)
+			}
+		},
+		find!: |{ access, resource, now }| {
+			at = now.to_str()
+			query : Statement
+			query =
+				\\SELECT id, owner, scope FROM rook_oauth_connections
+				\\WHERE access = ${access} AND resource = ${resource}
+				\\ AND access_expires > ${at}::bigint AND expires > ${at}::bigint
+			rows : List({ id : Str, owner : Str, scope : Str })
+			rows = db.query!(query) ? |_| Unavailable
+			match rows {
+				[row] => Ok(Some(row))
+				_ => Ok(None)
+			}
+		},
+		list!: |{ owner, now }| {
+			at = now.to_str()
+			query : Statement
+			query =
+				\\SELECT c.id, COALESCE(k.name, 'An agent') AS client, c.scope, c.created, c.expires
+				\\FROM rook_oauth_connections c LEFT JOIN rook_oauth_clients k ON k.id = c.client
+				\\WHERE c.owner = ${owner} AND c.expires > ${at}::bigint
+				\\ORDER BY c.created DESC, c.id LIMIT 1000
+			rows : List(OAuth.Connection)
+			rows = db.query!(query) ? |_| Unavailable
+			Ok(rows)
+		},
+		revoke!: |which| run!(
+			db,
+			match which {
+				One({ owner, id }) => ["DELETE FROM rook_oauth_connections WHERE owner = ${owner} AND id = ${id}"]
+				Token({ client, digest }) => ["DELETE FROM rook_oauth_connections WHERE client = ${client} AND (access = ${digest} OR refresh = ${digest})"]
+				All(owner) => ["DELETE FROM rook_oauth_codes WHERE owner = ${owner}", "DELETE FROM rook_oauth_connections WHERE owner = ${owner}"]
+			},
+		),
 	}
 
 	throttle : Postgres -> Throttle.Storage

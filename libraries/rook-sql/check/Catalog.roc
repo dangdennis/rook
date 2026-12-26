@@ -10,20 +10,21 @@ Catalog :: { tables : List(Relation.Table), problem : Str }.{
 	## the catalog fails with the reason.
 	from_migrations : List({ version : I64, statements : List(Str) }) -> Catalog
 	from_migrations = |migrations| {
-		var $tables = [schema_table("sqlite_schema"), schema_table("sqlite_master")]
+		var $schema = { tables: [schema_table("sqlite_schema"), schema_table("sqlite_master")], views: [] }
 		for { version, statements } in migrations {
 			for sql in statements {
-				match change($tables, sql) {
-					Ok(tables) => {
-						$tables = tables
+				match change($schema, sql) {
+					Ok(schema) => {
+						$schema = schema
 					}
 					Err(problem) => {
-						return Catalog.{ tables: $tables, problem: "migration ${version.to_str()} cannot be read: ${problem}" }
+						return Catalog.{ tables: $schema.tables, problem: "migration ${version.to_str()} cannot be read: ${problem}" }
 					}
 				}
 			}
 		}
-		Catalog.{ tables: $tables, problem: "" }
+		broken = $schema.views.find_first(|view| !view.problem.is_empty())
+		Catalog.{ tables: $schema.tables, problem: broken.map_ok(|view| view.problem) ?? "" }
 	}
 
 	check : Catalog, Str, Row.Shape, Row.Shape -> Try({}, Str)
@@ -43,33 +44,111 @@ schema_table = |name| {
 
 Tables : List(Relation.Table)
 
-## The tables after one statement. Statements that change no table are left alone, and so
+## A view's CREATE VIEW, to read again when a table changes. `renamed` means that a later
+## migration renamed something it names. SQLite rewrites such a view, the checker doesn't.
+View : { name : Str, sql : Parse, start : U64, renamed : Bool, problem : Str }
+
+Schema : { tables : Tables, views : List(View) }
+
+## The schema after one statement. Statements that change no table are left alone, and so
 ## is most of what SQLite itself refuses when the migration runs.
-change : Tables, Str -> Try(Tables, Str)
-change = |tables, sql| {
+change : Schema, Str -> Try(Schema, Str)
+change = |schema, sql| {
 	p = Parse.of(sql)?
+	tables = schema.tables
 	if p.key(0) == "create" {
 		start = if (p.key(1) == "temp" or p.key(1) == "temporary") 2 else 1
 		match p.key(start) {
-			"table" => create_table(tables, p, start + 1)
-			"view" => create_view(tables, p, start + 1)
-			"virtual" => create_virtual(tables, p, start + 2)
-			"unique" => create_unique(tables, p, start + 2)
-			_ => Ok(tables)
+			"table" => Ok(read_views({ ..schema, tables: create_table(tables, p, start + 1)? }))
+			"view" => create_view(schema, p, start + 1)
+			"virtual" => Ok(read_views({ ..schema, tables: create_virtual(tables, p, start + 2)? }))
+			"unique" => Ok({ ..schema, tables: create_unique(tables, p, start + 2)? })
+			_ => Ok(schema)
 		}
 	} else if p.key(0) == "drop" and ["table", "view", "index"].contains(p.key(1)) {
 		at = if (p.next_is(2, ["if", "exists"])) 4 else 2
 		(name, _) = p.table(at)?
 		if p.key(1) == "index" {
-			Ok(tables.map(|t| { ..t, uniques: t.uniques.drop_if(|u| Relation.same(u.name, name)) }))
+			Ok({ ..schema, tables: tables.map(|t| { ..t, uniques: t.uniques.drop_if(|u| Relation.same(u.name, name)) }) })
 		} else {
-			Ok(tables.drop_if(|t| Relation.same(t.name, name)))
+			kept = tables.drop_if(|t| Relation.same(t.name, name))
+			Ok(read_views({ tables: kept, views: schema.views.drop_if(|view| Relation.same(view.name, name)) }))
 		}
 	} else if p.next_is(0, ["alter", "table"]) {
-		alter(tables, p)
+		altered = alter(tables, p)?
+		Ok(read_views({ tables: altered, views: rename_in_views(schema.views, p)? }))
 	} else {
-		Ok(tables)
+		Ok(schema)
 	}
+}
+
+## Work out every view's columns again. A view can read one that comes later in the list,
+## when a migration dropped that one and made it again, so this goes round until no more
+## views can be read. The others keep the reason.
+read_views : Schema -> Schema
+read_views = |schema| {
+	var $tables = schema.tables.drop_if(|t| t.view)
+	var $waiting = schema.views
+	var $read = []
+	var $more = !schema.views.is_empty()
+	while $more {
+		var $left = []
+		for view in $waiting {
+			match view_table($tables, view) {
+				Ok(table) => {
+					$tables = $tables.append(table)
+					$read = $read.append({ ..view, problem: "" })
+				}
+				Err(problem) => {
+					$left = $left.append({ ..view, problem })
+				}
+			}
+		}
+		$more = !$left.is_empty() and $left.len() < $waiting.len()
+		$waiting = $left
+	}
+	{ tables: $tables, views: $read.concat($waiting) }
+}
+
+## Mark the views that name what an ALTER TABLE renames, reached through its table.
+rename_in_views : List(View), Parse -> Try(List(View), Str)
+rename_in_views = |views, p| {
+	(table, at) = p.table(2)?
+	if p.key(at) != "rename" {
+		return Ok(views)
+	}
+	old = if p.key(at + 1) == "to" {
+		table
+	} else {
+		(column, _) = p.name(if (p.key(at + 1) == "column") at + 2 else at + 1)?
+		column
+	}
+	marked = views.fold(
+		{ reached: [table], views: [] },
+		|found, view| if found.reached.any(|name| mentions(view, name)) {
+			{ reached: found.reached.append(view.name), views: found.views.append({ ..view, renamed: view.renamed or mentions(view, old) }) }
+		} else {
+			{ ..found, views: found.views.append(view) }
+		},
+	)
+	Ok(marked.views)
+}
+
+mentions : View, Str -> Bool
+mentions = |view, name| {
+	var $at = view.start
+	while view.sql.token($at).kind != End {
+		match view.sql.name($at) {
+			Ok((found, _)) => {
+				if Relation.same(found, name) {
+					return True
+				}
+			}
+			Err(_) => {}
+		}
+		$at = $at + 1
+	}
+	False
 }
 
 ## The name after an optional IF NOT EXISTS.
@@ -235,22 +314,34 @@ column_definition = |p, start| {
 	Ok({ column, integer: Relation.same(words, "INTEGER"), primary: $primary, unique: $unique })
 }
 
-create_view : Tables, Parse, U64 -> Try(Tables, Str)
-create_view = |tables, p, at| {
-	(name, after) = new_name(p, at)?
-	(names, end) = if (p.key(after) == "(") p.names(after)? else ([], after)
-	start = p.expect_keys(end, ["as"])?
-	(select, last) = p.select(start)?
-	p.finish(last)?
+create_view : Schema, Parse, U64 -> Try(Schema, Str)
+create_view = |schema, p, at| {
+	(name, start) = new_name(p, at)?
+	if Relation.named(schema.tables, name).is_ok() or schema.views.any(|view| Relation.same(view.name, name)) {
+		return Ok(schema)
+	}
+	view = { name, sql: p, start, renamed: False, problem: "" }
+	table = view_table(schema.tables, view)?
+	Ok({ tables: schema.tables.append(table), views: schema.views.append(view) })
+}
+
+view_table : Tables, View -> Try(Relation.Table, Str)
+view_table = |tables, { name, sql, start, renamed, .. }| {
+	if renamed {
+		return Err("the view `${name}` uses a name that a later migration changes; add a migration that drops the view and creates it again")
+	}
+	(names, end) = if (sql.key(start) == "(") sql.names(start)? else ([], start)
+	(select, last) = sql.select(sql.expect_keys(end, ["as"])?)?
+	sql.finish(last)?
 	found = Check.view(tables, select) ? |problem| "in the view `${name}`, ${problem}"
 	columns = if names.is_empty() {
 		found
 	} else if names.len() == found.len() {
-		found.map2(names, |c, renamed| { ..c, name: renamed })
+		found.map2(names, |c, chosen| { ..c, name: chosen })
 	} else {
 		return Err("the view `${name}` names ${names.len().to_str()} columns, but its query returns ${found.len().to_str()}")
 	}
-	Ok(add(tables, { name, columns, rowid: NoRowid, view: True, uniques: [] }))
+	Ok({ name, columns, rowid: NoRowid, view: True, uniques: [] })
 }
 
 ## A virtual table such as FTS5's or R*Tree's, whose arguments name its columns, apart
@@ -427,3 +518,23 @@ expect {
 	broken = Catalog.from_migrations([{ version: 3, statements: ["CREATE TABLE t (id INTEGER"] }])
 	broken.check("SELECT 1 AS one", Record([]), Record([])) == Err("migration 3 cannot be read: syntax error: the SQL ends too early")
 }
+
+# Views after a change to their tables
+after : List(Str), Str, List(Row.Field) -> Str
+after = |statements, sql, row| {
+	made = ["CREATE TABLE t(x TEXT NOT NULL, n INTEGER NOT NULL)", "CREATE TABLE other(x TEXT)", "CREATE VIEW every AS SELECT * FROM t", "CREATE VIEW one AS SELECT x FROM t"]
+	match Catalog.from_migrations([{ version: 1, statements: made.concat(statements) }]).check(sql, Record([]), Record(row)) {
+		Ok({}) => "ok"
+		Err(problem) => problem
+	}
+}
+
+expect after([], "SELECT x FROM one", [field("x", Text)]) == "ok"
+expect after(["ALTER TABLE t ADD COLUMN extra REAL"], "SELECT * FROM every", [field("x", Text), field("n", Integer), maybe("extra", Real)]) == "ok"
+expect after(["ALTER TABLE t RENAME COLUMN n TO m"], "SELECT m FROM every", [field("m", Integer)]) == "ok"
+expect after(["ALTER TABLE t RENAME COLUMN x TO y"], "SELECT x FROM one", [field("x", Text)]) == "the view `one` uses a name that a later migration changes; add a migration that drops the view and creates it again"
+expect after(["ALTER TABLE t RENAME COLUMN x TO y", "ALTER TABLE t ADD COLUMN x TEXT"], "SELECT x FROM one", [maybe("x", Text)]) != "ok"
+expect after(["ALTER TABLE t RENAME COLUMN x TO y", "DROP VIEW one", "CREATE VIEW one AS SELECT y FROM t"], "SELECT y FROM one", [field("y", Text)]) == "ok"
+expect after(["ALTER TABLE other RENAME COLUMN x TO y"], "SELECT x FROM one", [field("x", Text)]) == "ok"
+expect after(["CREATE TABLE new_t(x INTEGER, n INTEGER)", "DROP TABLE t", "ALTER TABLE new_t RENAME TO t"], "SELECT x FROM one", [maybe("x", Integer)]) == "ok"
+expect after(["DROP TABLE t"], "SELECT x FROM other", [maybe("x", Text)]) == "in the view `every`, table `t` does not exist in the migrations"

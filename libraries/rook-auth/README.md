@@ -10,6 +10,7 @@ rook-auth does not know where logins and failure counts are kept. It asks for a 
 | PasswordHash | Stored Argon2id password hashes in PHC format. |
 | Logins | Server-side logins that end at logout, kept in a `Logins.Storage`. |
 | Throttle | Fixed-window limits on failed attempts, per client, per account and overall, kept in a `Throttle.Storage`. |
+| OAuth | Lets people connect agents to their account: an OAuth 2.1 server for the app's own endpoint. See [Agents](#agents). |
 | Channels | Signatures for private Pusher-compatible realtime channels. |
 | Token | Secret bearer tokens from the operating system's random source. Store only `digest`; read a presented token with `parse`. |
 
@@ -156,9 +157,39 @@ signed = Channels.authorize(channels, principal, { socket_id: socket_id, channel
 
 `Channels.App.new` checks the app's key and server-side secret once; `Str.inspect` of a `Channels.App` shows the key and hides the secret. `Channels.authorize` signs the caller's private owner channel (`Channels.private_name(principal)`) for a socket, and gives `Forbidden` for any other channel. A Pusher-compatible broker provides the WebSocket connection.
 
+## Agents
+
+`OAuth` makes the app the authorization server for one of its own endpoints, as the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) asks. It is a preview. [Let agents use your app](../../docs/pages/agents.md) walks through a whole app.
+
+```roc
+agents = OAuth.new({
+    origin,
+    endpoint: "/mcp",
+    scopes: [{ scope: "books:read", description: "See your books" }],
+    storage: SqliteAuth.oauth(db),
+})?
+
+Layer.public(OAuth.routes(|state| state.agents))
+    .concat(OAuth.require(|state| state.agents, member!).routes([mcp]))
+```
+
+| Piece | Contract |
+| --- | --- |
+| `new` | `InsecureOrigin` for an `http` origin that is not this machine. |
+| `routes` | Discovery (RFC 9728 and 8414), registration (RFC 7591), tokens and revocation (RFC 7009), under `/.well-known/` and `/oauth/`. |
+| `require` | Admits a live token for this endpoint and gives `authorize!` its `Access`: the `owner`, `scopes` and `id`. Other requests get a 401 that says where to sign in. |
+| `consent!` | Checks the request at `/oauth/authorize`. `Refused(message)` is for the person; do not redirect. |
+| `approve!`, `deny` | Answer a `Consent`. `approve!` needs the person's `Login` and never grants a scope that the agent did not ask for. |
+| `connections!`, `disconnect!`, `disconnect_all!` | An account's agents, and ending one or all. |
+| `csrf_exempt` | The paths that agents post to. Add your endpoint to them. |
+
+Clients are public and must use PKCE with S256. A redirect address is `https`, or `http` on this machine, and must match a registered one exactly. A code lasts 60 seconds, an access token an hour and a connection 30 days. A code or refresh token that is used twice ends its connection. Registration is open to anyone, as the protocol needs, and holds 10,000 agents; one that nobody connected for 30 days makes room. Put a rate limit on `/oauth/register` if yours is a public site.
+
+Not supported: client ID metadata documents, client secrets, and redirect addresses with an app's own scheme (`cursor://`).
+
 ## Storage
 
-`Logins.Storage` and `Throttle.Storage` are records of effects, so an app can keep logins anywhere: build one with `Logins.Storage.{ find!, start!, list!, revoke! }` or `Throttle.Storage.{ reserve!, finish! }`. Their doc comments give each operation's contract. rook-auth keeps the rules that make logins safe, so a storage cannot skip them: it gets only SHA-256 digests of cookie ids and limit keys, every call carries the owner of the `Store` it came from, `Store.for_account` refuses an empty owner, and a `Login` from another owner cannot list or revoke sessions. `Auth.Storage` is `{ logins : Logins.Storage, throttle : Throttle.Storage }`, the pair that `Auth.local` takes.
+`Logins.Storage` and `Throttle.Storage` are records of effects, so an app can keep logins anywhere: build one with `Logins.Storage.{ find!, start!, list!, revoke! }` or `Throttle.Storage.{ reserve!, finish! }`. `OAuth.Storage` is the same for agents. Their doc comments give each operation's contract. rook-auth keeps the rules that make logins safe, so a storage cannot skip them: it gets only SHA-256 digests of cookie ids and limit keys, every call carries the owner of the `Store` it came from, `Store.for_account` refuses an empty owner, and a `Login` from another owner cannot list or revoke sessions. `Auth.Storage` is `{ logins : Logins.Storage, throttle : Throttle.Storage }`, the pair that `Auth.local` takes.
 
 ### Passkeys
 

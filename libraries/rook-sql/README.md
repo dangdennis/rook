@@ -90,6 +90,8 @@ What the check does not cover:
 - It reads SELECT, INSERT, UPDATE and DELETE, and the SQLite functions it knows. For other statements, functions such as those an extension adds, and SQL built at run time, use `SQLite.query`.
 - It trusts a column's declared type. SQLite can store text in an INTEGER column unless the table is STRICT. A value of another type is an `UnexpectedType` error when the row is read.
 - A column declared NUMERIC, DATETIME or with no type, and a value such as `json_extract(...)`, can hold anything. The check accepts any field type and SQLite's answer is checked when the row is read.
+- Arithmetic on INTEGER counts as INTEGER. SQLite turns a sum, difference or product too large for 64 bits into a REAL, so reading it as `I64` is an `UnexpectedType` error.
+- The check doesn't follow a rename into a view that uses the old name. It asks for a migration that drops the view and creates it again.
 - Constraints still fail at run time: a duplicate key, a missing parent row or a CHECK.
 - The compiler skips a query in a function that nothing in the app calls. Run `roc check` on the app's `main.roc`. A module checked by itself may pass with a wrong query.
 - Parameters are written `:name`. Double quotes are for names; write text in single quotes.

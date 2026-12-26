@@ -1,18 +1,37 @@
+import rook.App
 import rook.JsonValue
 import rook.Codec
 import rook.Req
 import rook.Res
+import rook.Route
+import rook.Scope
+import RouteTool
 
 ## Serve stateless MCP over Streamable HTTP. One endpoint accepts per-request
 ## versions (2026-07-28) and legacy `initialize` clients (2025-03-26 through
-## 2025-11-25). Authenticate callers before invoking `receive`.
+## 2025-11-25).
+##
+## Name the routes that are also tools, each with the scope a caller needs:
 ##
 ## ```roc
-## match Mcp.receive(server, req) {
-##     Reply(res) => res
-##     Call(call) => Mcp.reply(call, run!(call.tool(), call.arguments()))
+## # Behind a guard that checks the access token and makes the routes' context. The
+## # toolset is a local value so that it is built once, with the routes.
+## mcp = {
+##     tools = Mcp.toolset(
+##         { name: "library", version: "1.0.0", instructions: "" },
+##         [
+##             Mcp.expose(list_books, { name: "list_books", description: "List my books.", scope: "books:read" }),
+##             Mcp.expose(add_book, { name: "add_book", description: "Add a book.", scope: "books:write" }),
+##         ],
+##     )
+##     Route.post("/mcp").handle(
+##         |i| tools.serve!({ request: i.request, scopes: i.context.scopes, context: i.context.app }),
+##     )
 ## }
 ## ```
+##
+## For tools of your own, use `receive` and `reply`, which leave authentication and
+## scopes to you.
 Mcp :: [].{
 
 	## A tool the server offers. `input_schema` must describe an object. `read_only`
@@ -124,6 +143,113 @@ Mcp :: [].{
 		}
 		Err(_) => Failed("Unknown tool")
 	}
+
+	## What a tool made from a route is called. The model reads `description` to choose
+	## a tool. A caller without `scope` neither sees nor runs it.
+	Exposure : { name : Str, description : Str, scope : Scope }
+
+	## A tool and the scope it needs. `expose` and `scoped` make one.
+	Offer(ctx, err) :: { tool : Tool, scope : Scope, run! : (Req, err -> Res), Req, ctx, Call => Try(Outcome, err) }
+
+	## Make a route a tool. Its path parameters, query fields and body fields become one
+	## object of arguments, with the schemas the route already has. A call gives the
+	## handler a new request without the caller's headers, so the access token never
+	## reaches it, and the route's own layers do not run.
+	##
+	## A `GET` tool is marked read-only. A JSON answer is the tool's output, under
+	## `result` if it is not an object; text comes back as `text` and a redirect as
+	## `location`. A 4xx answer is an error the model can read.
+	##
+	## A route that cannot be a tool crashes at startup: one for any method, one with a
+	## body that is not a form or a JSON object, one with the same field in two places,
+	## or one documented to answer only something else, such as HTML.
+	expose : Route.Action(ctx, Res, err), Exposure -> Offer(ctx, err)
+	expose = |action, { name, description, scope }| {
+		if !is_tool_name(name) {
+			crash "A tool name has 1 to 64 letters, digits, _ or -: ${name}"
+		}
+		plan = RouteTool.plan(action.info)
+		handle! = action.handle!
+		Offer.{
+			tool: { name, title: name.replace_each("_", " "), description, input_schema: plan.schema, read_only: action.info.method == "GET" },
+			scope,
+			run!: |render_error, req, ctx, call| match RouteTool.request(plan, req, call.arguments) {
+				Err(BadArguments(message)) => Ok(Failed(message))
+				Ok(built) => match handle!(built, ctx) {
+					Ok(res) => Ok(outcome(res))
+					Err(err) => {
+						res = render_error(built, err)
+						if (res.status().to_u16() >= 500) Err(err) else Ok(outcome(res))
+					}
+				}
+			},
+		}
+	}
+
+	## A tool of your own beside the exposed routes.
+	scoped : Handler(ctx), Scope -> Offer(ctx, err)
+	scoped = |handler, scope| {
+		go! = handler.run!
+		Offer.{ tool: handler.tool, scope, run!: |_, _, ctx, call| Ok(go!(ctx, call)) }
+	}
+
+	Toolset(ctx, err) :: { about : { name : Str, version : Str, instructions : Str }, offers : List(Offer(ctx, err)), render_error : Req, err -> Res }.{
+
+		## Use the error handler you gave `App.with_error_handler`, so that a tool
+		## answers your own errors as the route does.
+		with_error_handler : Toolset(ctx, err), (Req, err -> Res) -> Toolset(ctx, err)
+		with_error_handler = |set, render_error| { ..set, render_error }
+
+		## The scopes the tools need, without repeats.
+		scopes : Toolset(ctx, err) -> List(Scope)
+		scopes = |set| set.offers.fold([], |all, offer| if (all.contains(offer.scope)) all else all.append(offer.scope))
+
+		## Answer one request from an authenticated caller. `scopes` are the ones the
+		## caller was granted, and `context` is what the routes' handlers get. A call
+		## without the tool's scope is a 403 that names it. An error the app would answer
+		## with a 5xx comes back as `Err`, so the app logs and answers it as usual.
+		serve! : Toolset(ctx, err), { request : Req, scopes : List(Scope), context : ctx } => Try(Res, err)
+		serve! = |set, { request, scopes: granted, context }| {
+			server = |offers| { name: set.about.name, version: set.about.version, instructions: set.about.instructions, tools: offers.map(|offer| offer.tool) }
+			match Mcp.receive(server(set.offers), request) {
+				Reply(_) => match Mcp.receive(server(set.offers.keep_if(|offer| granted.contains(offer.scope))), request) {
+					Reply(res) => Ok(res)
+					Call(_) => Ok(Res.forbidden())
+				}
+				Call(call) => match set.offers.find_first(|offer| offer.tool.name == call.tool) {
+					Ok(offer) if granted.contains(offer.scope) => {
+						go! = offer.run!
+						Ok(Mcp.reply(call, go!(set.render_error, request, context, call)?))
+					}
+					Ok(offer) => Ok(Res.forbidden().set_header("WWW-Authenticate", "Bearer error=\"insufficient_scope\", scope=\"${offer.scope.to_str()}\""))
+					Err(_) => Ok(Res.forbidden())
+				}
+			}
+		}
+	}
+
+	## The tools of one endpoint. Two tools with one name crash at startup.
+	toolset : { name : Str, version : Str, instructions : Str }, List(Offer(ctx, Route.Errors(err))) -> Toolset(ctx, Route.Errors(err))
+	toolset = |about, offers| {
+		for offer in offers {
+			if offers.count_if(|other| other.tool.name == offer.tool.name) > 1 {
+				crash "Two tools are named ${offer.tool.name}"
+			}
+		}
+		Toolset.{ about, offers, render_error: App.error_response }
+	}
+}
+
+is_tool_name : Str -> Bool
+is_tool_name = |name| {
+	bytes = name.to_utf8()
+	!bytes.is_empty() and bytes.len() <= 64 and bytes.all(|byte| (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or byte == '_' or byte == '-')
+}
+
+outcome : Res -> Mcp.Outcome
+outcome = |res| match RouteTool.read(res) {
+	Ok(value) => Done(value)
+	Err(Refused(message)) => Failed(message)
 }
 
 modern_version = "2026-07-28"

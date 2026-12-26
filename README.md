@@ -14,20 +14,6 @@ Read the manual at **[rookdocs.up.railway.app](https://rookdocs.up.railway.app)*
 | See whole apps | [examples/](examples/README.md): a gallery of four apps and small hello, todo and HTTP examples |
 | Run it natively | The [web platform](platforms/web/README.md) adds a PostgreSQL pool, Argon2id and DBOS or Temporal workers to basic-webserver |
 
-## Run something
-
-With [mise](https://mise.jdx.dev/getting-started.html) installed, set up from
-the repository root and serve the manual:
-
-```sh
-mise trust && mise run setup
-zig build rook/dev     # http://127.0.0.1:8000
-```
-
-`mise run check` runs the quick checks, `mise run ci` runs everything a pull
-request must pass, and `mise run doctor` says what is missing.
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the native platform and proxies.
-
 ## Use it in your own app
 
 Each [release](https://github.com/dangdennis/rook/releases) has one download per
@@ -48,6 +34,20 @@ Keep `vendor/rook` out of git and unpack the same release wherever you build.
 `curl` as above: macOS blocks an unsigned program that a browser downloaded.
 
 Apps build for Linux x86-64 and macOS 11 or later on Apple silicon.
+
+## Run the examples and the manual
+
+With [mise](https://mise.jdx.dev/getting-started.html) installed, clone the
+repository, set up from its root and serve the manual:
+
+```sh
+mise trust && mise run setup
+zig build rook/dev     # http://127.0.0.1:8000
+```
+
+`mise run check` runs the quick checks, `mise run ci` runs everything a pull
+request must pass, and `mise run doctor` says what is missing.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the native platform and proxies.
 
 ## Use one library
 

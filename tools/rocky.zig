@@ -58,9 +58,9 @@ pub fn main(init: std.process.Init) !void {
         }
     }.f;
     // Installed as `rook` too: `rook ARGS` is `rocky rook ARGS`.
-    if (args.len > 0 and is(std.fs.path.basename(args[0]), "rook")) return runRook(init, args[1..]);
+    if (args.len > 0 and is(std.fs.path.basename(args[0]), "rook")) return runRook(init, args[0], args[1..]);
     const command = if (args.len > 1) args[1] else "";
-    if (is(command, "rook")) return runRook(init, args[2..]);
+    if (is(command, "rook")) return runRook(init, try std.fmt.allocPrint(init.arena.allocator(), "{s} rook", .{args[0]}), args[2..]);
     const repo = try Repo.find(init);
     if (is(command, "setup") and args.len == 2) return runSetup(init, repo);
     if (is(command, "roc") and args.len >= 4) roc.run(repo, args[2], args[3], args[4..]);
@@ -90,7 +90,8 @@ fn runSetup(init: std.process.Init, repo: Repo) !void {
 }
 
 /// `rook [-C DIR] COMMAND ...`: enter DIR first, so that it may lie in another checkout.
-fn runRook(init: std.process.Init, args: []const []const u8) !void {
+/// `invoked` is what the user typed to run it.
+fn runRook(init: std.process.Init, invoked: []const u8, args: []const []const u8) !void {
     var rest = args;
     if (rest.len >= 2 and (std.mem.eql(u8, rest[0], "-C") or std.mem.eql(u8, rest[0], "--directory"))) {
         std.process.setCurrentPath(init.io, rest[1]) catch |err| std.process.fatal("Cannot enter {s}: {t}", .{ rest[1], err });
@@ -98,7 +99,7 @@ fn runRook(init: std.process.Init, args: []const []const u8) !void {
     }
     const repo = try Repo.find(init);
     if (rest.len == 1 and std.mem.eql(u8, rest[0], "setup")) return runSetup(init, repo);
-    return rook.run(repo, rest);
+    return rook.run(repo, invoked, rest);
 }
 
 test {

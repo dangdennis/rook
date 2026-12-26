@@ -96,6 +96,19 @@ pub fn add(r: *Rocky, native: bool) void {
     const smoke = s.http(&.{"smoke"}, false, &.{s.app("todo", "todo/main.roc")});
     r.top("examples/smoke", "Check the todo example's routes over real HTTP (needs port 8000 free)", &.{smoke});
     r.ci(smoke);
+
+    // Joy's CLI builds the potluck example's browser bundle and its server.
+    const potluck = r.runIn(dir ++ "/potluck", &.{ "./joy.sh", "dev" });
+    potluck.setEnvironmentVariable("POTLUCK_DB", "../.build/potluck.db");
+    potluck.step.dependOn(&r.setup.step);
+    r.top("examples/potluck", "Serve the potluck example, a Joy front end on a Rook server, on localhost:8000 with hot reloading (Ctrl-C stops)", &.{&potluck.step});
+    const potluck_build = r.runIn(dir ++ "/potluck", &.{ "./joy.sh", "build" });
+    potluck_build.step.dependOn(&r.setup.step);
+    const potluck_http = s.http(&.{"potluck"}, false, &.{&potluck_build.step});
+    potluck_http.dependOn(smoke); // Both use port 8000.
+    const potluck_test: []const *Step = &.{ r.roc(&.{ "test", dir ++ "/potluck/shared/main.roc" }), r.roc(&.{ "test", dir ++ "/potluck/client/app.roc" }), potluck_http };
+    r.top("examples/potluck-test", "Test the potluck example: its shared rules and views, then its server over HTTP (needs port 8000 free)", potluck_test);
+    for (potluck_test) |test_step| r.ci(test_step);
     r.top("examples/bench", "Measure Rook in-process, then over HTTP with wrk if installed (needs port 8000 free; options after --)", &.{s.http(&.{"bench"}, true, &.{
         s.app("rook-bench", "../libraries/rook/bench/main.roc"),
         s.app("plain", "plain/main.roc"),

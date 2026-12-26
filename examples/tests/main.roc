@@ -12,13 +12,15 @@ app [main!] {
 import pf.OsStr
 import pf.Stderr
 import Bench
+import Potluck
 import Smoke
 
-usage = "usage: http-tests smoke | bench [--rounds N] [--seconds N] [--connections N]"
+usage = "usage: http-tests smoke | potluck | bench [--rounds N] [--seconds N] [--connections N]"
 
 main! = |args| {
 	result = match args.map(OsStr.display) {
 		["smoke"] => Smoke.run!()
+		["potluck"] => Potluck.run!()
 		["bench", .. as options] => Bench.run!(options)
 		_ => Err(usage)
 	}

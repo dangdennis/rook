@@ -8,8 +8,8 @@ Rook runs on Linux x86-64 and on macOS 11 or later on Apple silicon. In an empty
 
 ```sh
 system=linux-x86_64    # or macos-arm64
-curl -fLO "https://github.com/dangdennis/rook/releases/download/v0.1.0/rook-0.1.0-$system.tar.gz"
-mkdir -p vendor/rook && tar -xzf "rook-0.1.0-$system.tar.gz" -C vendor/rook --strip-components=1
+curl -fLO "https://github.com/dangdennis/rook/releases/download/v0.2.0/rook-0.2.0-$system.tar.gz"
+mkdir -p vendor/rook && tar -xzf "rook-0.2.0-$system.tar.gz" -C vendor/rook --strip-components=1
 vendor/rook/bin/rook setup
 vendor/rook/bin/rook new shop
 vendor/rook/bin/rook -C shop dev

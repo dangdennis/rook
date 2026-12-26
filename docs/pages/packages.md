@@ -23,7 +23,7 @@ Find the library you need and what to read next. A typical server starts with `r
 | [`rook-temporal`](temporal.md) | A Temporal workflow client or worker |
 | [`rook-dbos`](dbos.md) | DBOS workflow submissions and messages through PostgreSQL, including atomic submission alongside an application write |
 
-`rook-mail`, `rook-trace`, `rook-mcp`, `rook-temporal`, `rook-dbos`, `llm` and `stripe` are previews. They work from a checkout, but 0.1 makes no promises about them. See [Releases and versions](../releases.md).
+`rook-mail`, `rook-trace`, `rook-mcp`, `rook-temporal`, `rook-dbos`, `llm` and `stripe` are previews. They work from a checkout, but a release makes no promises about them. See [Releases and versions](../releases.md).
 
 ## Import one library by URL
 
@@ -31,11 +31,11 @@ These libraries need no platform, so any Roc app can use one without the rest of
 
 `rook`, `rook-log`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace`, `llm` and `stripe`
 
-Each version of each library is a [release](https://github.com/dangdennis/rook/releases) of its own, such as `rook-mail-0.1.0`. Its notes give the URL and a whole program that uses it. Put the URL in your app's header:
+Each version of each library is a [release](https://github.com/dangdennis/rook/releases) of its own, such as `rook-mail-0.2.0`. Its notes give the URL and a whole program that uses it. Put the URL in your app's header:
 
 ```text
-mail: "https://github.com/dangdennis/rook/releases/download/rook-mail-0.1.0/HASH.tar.zst",
-rook: "https://github.com/dangdennis/rook/releases/download/rook-0.1.0/HASH.tar.zst",
+mail: "https://github.com/dangdennis/rook/releases/download/rook-mail-0.2.0/HASH.tar.zst",
+rook: "https://github.com/dangdennis/rook/releases/download/rook-0.2.0/HASH.tar.zst",
 ```
 
 `HASH` is the hash of the contents, and Roc refuses an archive that does not match it. Roc also downloads the packages that a library names itself.

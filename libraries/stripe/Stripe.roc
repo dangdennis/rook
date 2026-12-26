@@ -4,6 +4,7 @@ import http.Response
 import rook.Codec
 import rook.JsonValue
 import rook.Uri
+import rook.Url
 import Api
 
 ## A client for Stripe's API. It makes HTTP requests and reads HTTP
@@ -205,14 +206,19 @@ Stripe :: { key : Stripe.SecretKey, base_url : Str, account : [Platform, Connect
 	client = |key| Stripe.{ key, base_url: "https://api.stripe.com", account: Platform, timeout_ms: 80_000 }
 
 	## Sends requests to another server that speaks Stripe's API, such as
-	## `stripe-mock`. A URL that does not start with `https://` or
-	## `http://` gives `InvalidBaseUrl`.
+	## `stripe-mock`. The URL must use `https://`, because every request
+	## carries the key. A test key may also use `http://` to this machine
+	## (`localhost`, `127.0.0.1` or `[::1]`). Anything else, and a URL with a
+	## query, a fragment or a user name, gives `InvalidBaseUrl`.
 	with_base_url : Stripe, Str -> Try(Stripe, [InvalidBaseUrl])
-	with_base_url = |stripe, url| {
-		trimmed = url.trim()
-		base = if (trimmed.ends_with("/")) trimmed.drop_suffix("/") else trimmed
-		if base.starts_with("https://") or base.starts_with("http://") {
-			Ok(Stripe.{ key: stripe.key, base_url: base, account: stripe.account, timeout_ms: stripe.timeout_ms })
+	with_base_url = |stripe, text| {
+		trimmed = text.trim()
+		url = Url.parse(trimmed) ? |_| InvalidBaseUrl
+		local = ["localhost", "127.0.0.1", "[::1]"].contains(url.host())
+		safe = url.origin().scheme() == "https" or (local and stripe.key.mode == Test)
+		if safe and !trimmed.contains("?") and !trimmed.contains("#") {
+			base = url.to_str()
+			Ok(Stripe.{ key: stripe.key, base_url: if (base.ends_with("/")) base.drop_suffix("/") else base, account: stripe.account, timeout_ms: stripe.timeout_ms })
 		} else {
 			Err(InvalidBaseUrl)
 		}
@@ -449,6 +455,13 @@ expect Stripe.Limit.from_u64(0).is_err() and Stripe.Limit.from_u64(101).is_err()
 
 expect Stripe.client(test_key).with_base_url("localhost:12111").is_err()
 
+# The key never goes to another machine without TLS, nor a live key anywhere.
+expect ["http://gateway.example", "http://localhost.example", "http://127.0.0.1.example", "http://127.0.0.1@gateway.example", "https://gateway.example?a=b", "https://gateway.example#a"].all(|url| Stripe.client(test_key).with_base_url(url).is_err())
+
+expect ["http://localhost:12111", "http://127.0.0.1:12111", "http://[::1]:12111"].all(|url| base_url_of(test_key, url) == Ok(url) and base_url_of(live_key, url).is_err())
+
+expect base_url_of(live_key, " https://gateway.example/stripe/ ") == Ok("https://gateway.example/stripe")
+
 # A GET sends the form as its query, a POST as its body with the
 # idempotency key, and both send the key and the API version.
 expect {
@@ -512,6 +525,18 @@ test_key : Stripe.SecretKey
 test_key = match Stripe.SecretKey.parse("sk_test_abcdefgh") {
 	Ok(key) => key
 	Err(_) => crash "the test key is valid"
+}
+
+live_key : Stripe.SecretKey
+live_key = match Stripe.SecretKey.parse("sk_live_abcdefgh") {
+	Ok(key) => key
+	Err(_) => crash "the live key is valid"
+}
+
+base_url_of : Stripe.SecretKey, Str -> Try(Str, [InvalidBaseUrl])
+base_url_of = |key, url| {
+	client = Stripe.client(key).with_base_url(url)?
+	Ok(client.to_http_request({ method: Get, path: "", form: [] }).uri())
 }
 
 rejected : U16, [Unknown, Yes, No] -> Stripe.Error([])

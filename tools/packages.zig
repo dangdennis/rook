@@ -13,7 +13,7 @@ const Repo = @import("repo.zig");
 const fail = Repo.fail;
 const oom = Repo.oom;
 
-/// The directories whose .roc files name packages; apps/ holds what `rook new` creates.
+/// The directories whose .roc files and shell scripts name packages; apps/ holds what `rook new` creates.
 const source_dirs = [_][]const u8{ "apps", "benchmarks", "docs", "examples", "libraries", "platforms", "site", "tests", "tools" };
 
 const suffix = ".tar.zst";
@@ -74,7 +74,7 @@ fn fetch(repo: Repo, url: []const u8, root: []const u8) void {
         fail("Cannot move {s} into place: {t}", .{ directory, err });
 }
 
-/// Every package URL named in a .roc file below `dir`.
+/// Every package URL named in a .roc file or a shell script below `dir`.
 fn collect(repo: Repo, dir: []const u8, urls: *std.StringArrayHashMapUnmanaged(void)) void {
     var handle = std.Io.Dir.openDirAbsolute(repo.io, dir, .{ .iterate = true }) catch return;
     defer handle.close(repo.io);
@@ -87,7 +87,8 @@ fn collect(repo: Repo, dir: []const u8, urls: *std.StringArrayHashMapUnmanaged(v
                 walker.leave(repo.io);
             continue;
         }
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".roc")) continue;
+        if (entry.kind != .file) continue;
+        if (!std.mem.endsWith(u8, entry.path, ".roc") and !std.mem.endsWith(u8, entry.path, ".sh")) continue;
         const text = repo.readFile(join(repo, dir, entry.path), 16 << 20) orelse continue;
         var rest = text;
         while (std.mem.indexOf(u8, rest, "\"https://")) |start| {
@@ -100,11 +101,13 @@ fn collect(repo: Repo, dir: []const u8, urls: *std.StringArrayHashMapUnmanaged(v
     }
 }
 
-/// A package URL: an https URL whose file is `HASH.tar.zst`.
+/// A package URL: an https URL whose file is `HASH.tar.zst`. A BLAKE3 hash in
+/// base 58 is 43 or 44 characters, rarely fewer, which tells it from a made-up
+/// name in a package's own tests.
 fn isPackage(url: []const u8) bool {
     if (!std.mem.endsWith(u8, url, suffix)) return false;
     const name = std.fs.path.basename(url);
-    if (name.len == suffix.len) return false;
+    if (name.len < 40 + suffix.len) return false;
     for (name[0 .. name.len - suffix.len]) |c| if (!std.ascii.isAlphanumeric(c)) return false;
     return true;
 }
@@ -123,6 +126,7 @@ test isPackage {
     try std.testing.expect(isPackage("https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst"));
     try std.testing.expect(!isPackage("https://example.com/notes.md"));
     try std.testing.expect(!isPackage("https://example.com/.tar.zst"));
-    try std.testing.expect(!isPackage("https://example.com/a-b.tar.zst"));
+    try std.testing.expect(!isPackage("https://example.com/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4c-4sS.tar.zst"));
+    try std.testing.expect(!isPackage("https://example.com/releases/${tag}/P.tar.zst"));
     try std.testing.expectEqualStrings("abc", stem("https://example.com/x/abc.tar.zst"));
 }

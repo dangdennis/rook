@@ -57,6 +57,8 @@ to stream their output as they run.
 | `zig build examples/test` | Test the HTTP example and the todo example's in-process tests |
 | `zig build examples/smoke` | Check the todo example over real HTTP (needs port 8000 free) |
 | `zig build examples/gallery` | Test the four gallery apps over HTTP (native web platform) |
+| `zig build examples/potluck` | Serve the potluck example, a Joy front end on a Rook server, with hot reloading |
+| `zig build examples/potluck-test` | Test the potluck example (needs port 8000 free) |
 | `zig build examples/todo` | Serve the todo example on 127.0.0.1:8000 |
 
 [Build apps with Rook](../tools/README.md) covers the other `rook/...`

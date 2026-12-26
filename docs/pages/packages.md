@@ -9,9 +9,9 @@ Find the library you need and what to read next. A typical server starts with `r
 | [`rook`](../../libraries/rook/README.md) | Typed routes, request and response handling, HTML, form and JSON validation, middleware or in-process tests |
 | [`rook-server`](../../libraries/rook-server/README.md) | A running HTTP service, with safe defaults, deployment settings and configuration read from the environment |
 | [`rook-log`](../../libraries/rook-log/README.md) | Structured events with selected diagnostic fields, formatted for JSON collectors or a text console |
-| [`rook-auth`](../../libraries/rook-auth/README.md) | Argon2id password hashes, logins the server can end, and private realtime channel signatures, with the storage left to the app |
-| [`rook-auth-sqlite`](../../libraries/rook-auth-sqlite/README.md) | rook-auth's logins and sign-in limits, kept in SQLite |
-| [`rook-auth-postgres`](../../libraries/rook-auth-postgres/README.md) | rook-auth's logins and sign-in limits, kept in PostgreSQL |
+| [`rook-auth`](../../libraries/rook-auth/README.md) | Argon2id password hashes, logins the server can end, sign-in for agents (OAuth), and private realtime channel signatures, with the storage left to the app |
+| [`rook-auth-sqlite`](../../libraries/rook-auth-sqlite/README.md) | rook-auth's logins, sign-in limits and connected agents, kept in SQLite |
+| [`rook-auth-postgres`](../../libraries/rook-auth-postgres/README.md) | rook-auth's logins, sign-in limits and connected agents, kept in PostgreSQL |
 | [`rook-sql`](../../libraries/rook-sql/README.md) | Connections, migrations and queries on SQLite or PostgreSQL, and a SQLite cache |
 | [`rook-jobs`](../../libraries/rook-jobs/README.md) | Durable background jobs on SQLite worked inside the web server: retries, signals, schedules, operator retry and cancel, and a step ledger |
 | [`rook-mail`](../../libraries/rook-mail/README.md) | Sending email through Resend, Postmark or a provider you write |
@@ -19,7 +19,7 @@ Find the library you need and what to read next. A typical server starts with `r
 | [`llm`](../../libraries/llm/README.md) | Call Anthropic Messages, OpenAI Responses, or OpenAI-compatible Chat Completions, with function tools |
 | [`stripe`](../../libraries/stripe/README.md) | Stripe's API: customers, Checkout, charges, disputes, Connect and webhooks |
 | [`rook-s3`](../../libraries/rook-s3/README.md) | S3-compatible storage and signed URLs |
-| [`rook-mcp`](../../libraries/rook-mcp/README.md) | Serving tools over the Model Context Protocol |
+| [`rook-mcp`](../../libraries/rook-mcp/README.md) | Turning typed routes into tools for agents, over the Model Context Protocol. See [Let agents use your app](agents.md) |
 | [`rook-temporal`](temporal.md) | A Temporal workflow client or worker |
 | [`rook-dbos`](dbos.md) | DBOS workflow submissions and messages through PostgreSQL, including atomic submission alongside an application write |
 

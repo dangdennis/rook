@@ -64,6 +64,9 @@ Logins :: [].{
 
 		expires_at : Login -> Instant
 		expires_at = |login| Instant.from_unix_seconds(login.expires)
+
+		owner : Login -> Str
+		owner = |login| login.owner
 	}
 
 	## How `require` finds the request's login, usually with `active!`.

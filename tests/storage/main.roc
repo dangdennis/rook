@@ -28,6 +28,7 @@ import sql.SQLite
 import sql.Migrate
 import rook.Duration
 import auth.Logins
+import auth.OAuth
 import auth.Throttle
 import authdb.SqliteAuth
 import authpg.PostgresAuth
@@ -41,7 +42,7 @@ program = Serve.test_program({
 		path = "${Path.display(Env.temp_dir!())}/rook-store-${UnixTime.now!().nanos_since_epoch().to_str()}.sqlite"
 		db = SQLite.open!(path, Wal) ? |_| Exit(1)
 		writer = SQLite.open!(path, Wal) ? |_| Exit(1)
-		Migrate.apply!(db, [{ version: 1, statements: SqliteAuth.schema }]) ? |_| Exit(1)
+		Migrate.apply!(db, [{ version: 1, statements: SqliteAuth.schema }, { version: 2, statements: SqliteAuth.oauth_schema }]) ? |_| Exit(1)
 		Ok({ db, writer })
 	},
 	tests: [
@@ -49,8 +50,10 @@ program = Serve.test_program({
 		Testing.test("a snapshot keeps its view across a concurrent commit", |client| snapshot!(client.context())),
 		Testing.test("SQLite: sessions are scoped to their owner", |client| sessions!(SqliteAuth.logins(client.context().db))),
 		Testing.test("SQLite: failed attempts block until success clears them", |client| throttle!(SqliteAuth.throttle(client.context().db))),
+		Testing.test("SQLite: a code or a refresh token works once, for one agent, and reuse ends the connection", |client| oauth!(SqliteAuth.oauth(client.context().db))),
 		Testing.test("PostgreSQL: sessions are scoped to their owner", |_| postgres!(|db| sessions!(PostgresAuth.logins(db)))),
 		Testing.test("PostgreSQL: failed attempts block until success clears them", |_| postgres!(|db| throttle!(PostgresAuth.throttle(db)))),
+		Testing.test("PostgreSQL: a code or a refresh token works once, for one agent, and reuse ends the connection", |_| postgres!(|db| oauth!(PostgresAuth.oauth(db)))),
 	],
 })
 
@@ -124,7 +127,7 @@ postgres! = |check!| {
 		}
 	}
 	db = Postgres.open(Duration.seconds(5)) ? |_| "invalid deadline"
-	db.migrate!([{ version: 1, statements: PostgresAuth.schema }]) ? |e| Str.inspect(e)
+	db.migrate!([{ version: 1, statements: PostgresAuth.schema }, { version: 2, statements: PostgresAuth.oauth_schema }]) ? |e| Str.inspect(e)
 	check!(db)
 }
 
@@ -221,4 +224,79 @@ throttle! = |storage| {
 		Blocked(_) => False
 	}
 	Testing.that(later, "counts outlived their window")
+}
+
+oauth! : OAuth.Storage => Try({}, Str)
+oauth! = |storage| {
+	add_client! = storage.add_client!
+	client! = storage.client!
+	add_code! = storage.add_code!
+	redeem! = storage.redeem!
+	refresh! = storage.refresh!
+	find! = storage.find!
+	list! = storage.list!
+	revoke! = storage.revoke!
+	down = |_| "the storage is unavailable"
+
+	register! = |id, now, capacity| add_client!({ client: { id, name: "Agent ${id}", redirects: ["https://agent.example/cb", "http://127.0.0.1:1/cb"] }, now, stale: now - 100, capacity }).map_err(down)
+	Testing.that(register!("one", 1_000, 2)? == Added and register!("two", 1_000, 2)? == Added, "an agent was not added")?
+	Testing.that(register!("three", 1_050, 2)? == Full, "more agents than the capacity")?
+	found = client!("one") ? down
+	Testing.that(found == Some({ id: "one", name: "Agent one", redirects: ["https://agent.example/cb", "http://127.0.0.1:1/cb"] }), "the agent changed: ${Str.inspect(found)}")?
+	Testing.that((client!("three") ? down) == None, "an unknown agent was found")?
+
+	code! = |code, owner| add_code!({ code, client: "one", owner, redirect: "https://agent.example/cb", challenge: "ch", resource: "https://app/mcp", scope: "books:read", now: 1_000, expires: 1_060 }).map_err(down)
+	good = |code| { code, client: "one", redirect: "https://agent.example/cb", challenge: "ch", resource: "https://app/mcp", now: 1_010, id: "id-${code}", access: "access-${code}", access_expires: 1_500, refresh: "refresh-${code}", expires: 2_000 }
+	code!("c1", "alice")?
+	for (what, wrong) in [
+		("another agent", { ..good("c1"), client: "two" }),
+		("another address", { ..good("c1"), redirect: "http://127.0.0.1:1/cb" }),
+		("a wrong verifier", { ..good("c1"), challenge: "other" }),
+		("another endpoint", { ..good("c1"), resource: "https://app/other" }),
+		("a late agent", { ..good("c1"), now: 1_060 }),
+	] {
+		Testing.that((redeem!(wrong) ? down) == Refused, "a code worked for ${what}")?
+	}
+	Testing.that((redeem!(good("c1")) ? down) == Granted("books:read"), "the right code was refused")?
+
+	owner_of! = |access, now| match find!({ access, resource: "https://app/mcp", now }) ? down {
+		Some(row) => Ok(row.owner)
+		None => Ok("")
+	}
+	Testing.that(owner_of!("access-c1", 1_499)? == "alice" and owner_of!("access-c1", 1_500)? == "", "an access token's life is wrong")?
+	Testing.that((find!({ access: "access-c1", resource: "https://app/other", now: 1_100 }) ? down) == None, "a token worked at another endpoint")?
+
+	turn! = |refresh, client, next, now| refresh!({ refresh, client, resource: "https://app/mcp", now, access: "access-${next}", access_expires: now + 490, next: "refresh-${next}" }).map_err(down)
+	Testing.that(turn!("refresh-c1", "two", "x", 1_600)? == Refused, "another agent used a refresh token")?
+	Testing.that(turn!("refresh-c1", "one", "r2", 1_600)? == Granted({ scope: "books:read", access_expires: 2_000 }), "an access token outlives its connection, or the refresh failed")?
+	Testing.that(owner_of!("access-c1", 1_400)? == "" and owner_of!("access-r2", 1_700)? == "alice", "the refresh did not replace the access token")?
+	Testing.that(turn!("refresh-c1", "one", "r3", 1_700)? == Refused and owner_of!("access-r2", 1_700)? == "", "a reused refresh token left its connection alive")?
+	Testing.that(turn!("refresh-r2", "one", "r4", 1_700)? == Refused, "an ended connection was refreshed")?
+
+	code!("c2", "alice")?
+	_ = redeem!(good("c2")) ? down
+	Testing.that((redeem!({ ..good("c2"), id: "again", access: "again", refresh: "again" }) ? down) == Refused and owner_of!("access-c2", 1_100)? == "", "a reused code left its connection alive")?
+
+	for (code, owner) in [("c3", "alice"), ("c4", "alice"), ("c5", "bob")] {
+		code!(code, owner)?
+		_ = redeem!(good(code)) ? down
+	}
+	ids! = |owner, now| list!({ owner, now }).map_ok(|rows| rows.map(|row| "${row.id} ${row.client}")).map_err(down)
+	Testing.equal(ids!("alice", 1_100)?, ["id-c3 Agent one", "id-c4 Agent one"])?
+	Testing.equal(ids!("alice", 2_000)?, [])?
+	revoke!(One({ owner: "alice", id: "id-c5" })) ? down
+	revoke!(Token({ client: "two", digest: "access-c5" })) ? down
+	Testing.that(owner_of!("access-c5", 1_100)? == "bob", "someone else ended a connection")?
+	revoke!(Token({ client: "one", digest: "refresh-c3" })) ? down
+	Testing.equal(ids!("alice", 1_100)?, ["id-c4 Agent one"])?
+	code!("c6", "alice")?
+	revoke!(All("alice")) ? down
+	Testing.equal(ids!("alice", 1_100)?, [])?
+	Testing.that((redeem!(good("c6")) ? down) == Refused, "a code outlived the end of all connections")?
+	Testing.that(owner_of!("access-c5", 1_100)? == "bob", "ending one account's connections reached another")?
+
+	Testing.that(register!("four", 1_100, 2)? == Added, "a stale agent kept its place")?
+	Testing.that((client!("one") ? down) != None and (client!("two") ? down) == None, "the wrong agent was cleared")?
+	code!("c7", "alice")?
+	Testing.that(register!("five", 2_100, 1)? == Added and (client!("one") ? down) == None, "an expired code or connection kept its agent's place")
 }

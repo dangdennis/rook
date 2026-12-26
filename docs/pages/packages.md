@@ -17,18 +17,19 @@ Find the library you need and what to read next. A typical server starts with `r
 | [`rook-mail`](../../libraries/rook-mail/README.md) | Sending email through Resend, Postmark or a provider you write |
 | [`rook-trace`](../../libraries/rook-trace/README.md) | Exporting traces |
 | [`llm`](../../libraries/llm/README.md) | Call Anthropic Messages, OpenAI Responses, or OpenAI-compatible Chat Completions, with function tools |
+| [`stripe`](../../libraries/stripe/README.md) | Stripe's API: customers, Checkout, charges, disputes, Connect and webhooks |
 | [`rook-s3`](../../libraries/rook-s3/README.md) | S3-compatible storage and signed URLs |
 | [`rook-mcp`](../../libraries/rook-mcp/README.md) | Serving tools over the Model Context Protocol |
 | [`rook-temporal`](temporal.md) | A Temporal workflow client or worker |
 | [`rook-dbos`](dbos.md) | DBOS workflow submissions and messages through PostgreSQL, including atomic submission alongside an application write |
 
-`rook-mail`, `rook-trace`, `rook-mcp`, `rook-temporal`, `rook-dbos` and `llm` are previews. They work from a checkout, but 0.1 makes no promises about them. See [Releases and versions](../releases.md).
+`rook-mail`, `rook-trace`, `rook-mcp`, `rook-temporal`, `rook-dbos`, `llm` and `stripe` are previews. They work from a checkout, but 0.1 makes no promises about them. See [Releases and versions](../releases.md).
 
 ## Import one library by URL
 
 These libraries need no platform, so any Roc app can use one without the rest of Rook:
 
-`rook`, `rook-log`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace` and `llm`
+`rook`, `rook-log`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace`, `llm` and `stripe`
 
 Each version of each library is a [release](https://github.com/dangdennis/rook/releases) of its own, such as `rook-mail-0.1.0`. Its notes give the URL and a whole program that uses it. Put the URL in your app's header:
 

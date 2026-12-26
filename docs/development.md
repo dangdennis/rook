@@ -49,6 +49,9 @@ to stream their output as they run.
 | `zig build kit` | Pack the libraries and the `rook` command for each system into `zig-out/kit/`, as a release ships them |
 | `zig build packages` | Bundle each library that needs no platform into `zig-out/packages/`, to import by URL |
 | `zig build packages-test` | Test each of those from its archive, and run its example from `examples/packages` |
+| `zig build stripe/generate` | Rewrite the Stripe package's resource modules from Stripe's pinned OpenAPI spec |
+| `zig build stripe/check` | Fail if those modules are not what the spec and config make |
+| `zig build stripe/test` | Run the Stripe package's calls against Stripe's fixtures, with no network or key |
 | `zig build rook-docs` | Generate the Rook API docs into `dist/docs/rook` |
 | `zig build rook/test` | Test Rook's core, the manual, the starter and the SQLite counter |
 | `zig build examples/test` | Test the HTTP example and the todo example's in-process tests |

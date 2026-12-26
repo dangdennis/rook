@@ -10,7 +10,7 @@ A client sends a write, loses its connection, and tries again. If the first writ
 
 ## Try a write twice
 
-Run the counter from the Rook checkout. It listens on port 8000 and stores data in `counter.sqlite`. Set `ROOK_PORT` or `ROOK_DB` to use a different port or a fresh file.
+Run the counter example from a [checkout of Rook](setup.md). It listens on port 8000 and stores data in `counter.sqlite`. Set `ROOK_PORT` or `ROOK_DB` to use a different port or a fresh file.
 
 ```sh
 zig build rook/counter

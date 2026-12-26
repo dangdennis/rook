@@ -107,8 +107,10 @@ board! = |input| {
 
 add! = |input| {
 	dish = input.body.read()?
-	saved = Store.add!(input.context.db, dish)?
-	Ok(Res.json(saved).with_status(201))
+	match Store.add!(input.context.db, dish)? {
+		Added(saved) => Ok(Res.json(saved).with_status(201))
+		Full => Err(Invalid([("name", "can't be added, because the board is full")]))
+	}
 }
 
 remove! = |input| {

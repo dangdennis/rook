@@ -19,6 +19,14 @@ if [ ! -x "$joy" ]; then
 	mv "$joy.$$" "$joy"
 fi
 
+# Joy's working files include a copy of its platform. They live outside examples/,
+# where `zig build fmt` would rewrite it.
+if [ ! -L .joy ]; then
+	rm -rf .joy
+	ln -s ../../.cache/potluck .joy
+fi
+mkdir -p "$root/.cache/potluck"
+
 # Joy runs the `roc` on PATH and reads its releases from Roc's package cache.
 PATH="$root/scripts:$PATH"
 XDG_CACHE_HOME="$root/.cache"

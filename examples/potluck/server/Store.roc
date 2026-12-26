@@ -19,8 +19,19 @@ Store :: [].{
 	all! : Sqlite.Db => Try(List(Dish.Saved), Sqlite.QueryError)
 	all! = |db| SQLite.query("SELECT id, cook, name, serves FROM dishes ORDER BY id LIMIT 500").max_rows(500).all!(SQLite.pool(db), {})
 
-	add! : Sqlite.Db, Dish.New => Try(Dish.Saved, Sqlite.QueryError)
-	add! = |db, dish| SQLite.query("INSERT INTO dishes(cook, name, serves) VALUES (:cook, :name, :serves) RETURNING id, cook, name, serves").one!(SQLite.pool(db), dish)
+	## One statement counts and inserts, so the board never holds more than `all!` reads.
+	add! : Sqlite.Db, Dish.New => Try([Added(Dish.Saved), Full], Sqlite.QueryError)
+	add! = |db, dish| {
+		insert = SQLite.query("INSERT INTO dishes(cook, name, serves) SELECT :cook, :name, :serves WHERE (SELECT count(*) FROM dishes) < 500 RETURNING id, cook, name, serves")
+		saved : [Some(Dish.Saved), None]
+		saved = insert.optional!(SQLite.pool(db), dish)?
+		Ok(
+			match saved {
+				Some(row) => Added(row)
+				None => Full
+			},
+		)
+	}
 
 	## Whether there was such a dish.
 	remove! : Sqlite.Db, I64 => Try(Bool, Sqlite.QueryError)

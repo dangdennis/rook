@@ -59,5 +59,14 @@ checks! = || {
 	gone = Client.call!(DELETE, "/api/dishes/1", "", [])?
 	Check.that!("removing a dish answers 204", gone.status == 204, gone.body)?
 	again = Client.call!(DELETE, "/api/dishes/1", "", [])?
-	Check.that!("and 404 the second time", again.status == 404, again.body)
+	Check.that!("and 404 the second time", again.status == 404, again.body)?
+
+	for _ in List.repeat({}, 500) {
+		filled = Client.call!(POST, "/api/dishes", "{\"cook\":\"Bo\",\"name\":\"Pie\",\"serves\":1}", [])?
+		if filled.status != 201 {
+			return Err("The board refused a dish before it was full: ${filled.body}")
+		}
+	}
+	full = Client.call!(POST, "/api/dishes", "{\"cook\":\"Bo\",\"name\":\"Pie\",\"serves\":1}", [])?
+	Check.that!("a full board refuses a dish it could not show", full.status == 422 and full.body.contains("the board is full"), full.body)
 }

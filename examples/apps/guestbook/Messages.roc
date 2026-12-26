@@ -1,6 +1,14 @@
 import pf.Sqlite
+import sql.Checked
+import "migrations/0001_messages.sql" as schema : Str
 
 Messages :: [].{
+
+	## The compiler checks the queries below against these.
+	migrations = [{ version: 1.I64, statements: [schema] }]
+
+	Db : Checked(Tables)
+
 	Entry : { author : Str, message : Str }
 
 	entry : Str, Str -> Try(Entry, [Invalid])
@@ -14,10 +22,18 @@ Messages :: [].{
 		}
 	}
 
-	add! = |db, item| Sqlite.execute!({ db, query: "INSERT INTO messages(author,message) VALUES(:author,:message)", params: item })
+	add! : Db, Entry => Try({}, Sqlite.QueryError)
+	add! = |db, { author, message }| db.execute!("INSERT INTO messages(author,message) VALUES(:author,:message)", { author, message })
 
-	recent! : Sqlite.Db => Try(List(Entry), Sqlite.QueryError)
-	recent! = |db| Sqlite.query_many!({ db, query: "SELECT author,message FROM messages ORDER BY id DESC LIMIT 25", params: {}, limits: Sqlite.default_query_limits })
+	recent! : Db => Try(List(Entry), Sqlite.QueryError)
+	recent! = |db| db.all!("SELECT author,message FROM messages ORDER BY id DESC LIMIT 25", {})
+}
+
+tables = Checked.catalog(Messages.migrations)
+
+Tables := [].{
+	catalog : {} -> Checked.Catalog
+	catalog = |_| tables
 }
 
 expect Messages.entry(" Ana ", " First visit! ") == Ok({ author: "Ana", message: "First visit!" })

@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - name: packages
-            steps: rook/consumers rook/test-assets rook/test-logs rook/test-routes
+            steps: rook/consumers rook/test-assets rook/test-logs rook/test-routes rook/test-sql
           - name: apps
             steps: rook/build rook/test rook/docs rook/test-docs rook/test-shop rook/test-site
           - name: gallery

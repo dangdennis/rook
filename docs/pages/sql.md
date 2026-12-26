@@ -24,6 +24,39 @@ rows = SQLite.query("SELECT value FROM counters WHERE name = :name")
     .all!(SQLite.pool(db), { name: name })?
 ```
 
+### Let the compiler check a query
+
+`SQLite.query` finds a misspelled column when the query runs. `Checked` finds it when you run `roc check`. The [guestbook](https://github.com/dangdennis/rook/blob/main/examples/apps/guestbook/Messages.roc) uses it. Give it the migrations your app applies, then name the type that carries them:
+
+```roc
+import sql.Checked
+
+tables = Checked.catalog(migrations)
+
+Tables := [].{
+    catalog : {} -> Checked.Catalog
+    catalog = |_| tables
+}
+
+db : Checked(Tables)
+db = Checked.on(SQLite.pool(pool))
+
+entries : List({ author : Str, message : Str })
+entries = db.all!("SELECT author, message FROM messages ORDER BY id DESC LIMIT 25", {})?
+```
+
+Change `message` to `mesage` in the query and check the app. The compiler names the line of the query and says:
+
+```
+column `mesage` does not exist in `messages` (did you mean `message`?)
+```
+
+It also refuses a parameter of the wrong type, a missing parameter, an INSERT that leaves out a required column, and a field that ignores NULL. A column that can be NULL needs a field such as `Try(Str, [Null])`. That includes the right side of a LEFT JOIN.
+
+The check covers SELECT, INSERT, UPDATE and DELETE on SQLite. Constraints such as UNIQUE still fail when the statement runs, and the compiler skips queries in functions your app never calls. Keep `SQLite.query` for SQL that you build at run time or that the check can't read. [The library's README](https://github.com/dangdennis/rook/blob/main/libraries/rook-sql/README.md#checked-queries) lists the types and the limits.
+
+### Transactions and snapshots
+
 A write transaction holds its connection until it commits or rolls back, so nothing sneaks in between your statements.
 
 Pass a journal policy when you open a database. `Preserve` keeps whatever journal the file already uses, and uses SQLite's default for a new one. `Wal` and `Delete` ask for a mode outright.

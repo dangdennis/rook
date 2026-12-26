@@ -20,6 +20,7 @@ import Orders
 import Postgres
 import PostgresPackage
 import Routes
+import Sql
 import Temporal
 import TemporalTls
 import Verify
@@ -33,6 +34,7 @@ usage =
 	\\       rook-tests logs
 	\\       rook-tests consumers ROCKY
 	\\       rook-tests routes ROCKY
+	\\       rook-tests sql ROCKY
 	\\       rook-tests dbos WORKER DBOS_APP COUNTER
 	\\       rook-tests postgres COUNTER PROBE
 	\\       rook-tests postgres-package ROCKY
@@ -60,6 +62,7 @@ main! = |args| {
 		["logs"] => Logs.run!({})
 		["consumers", rocky] => Consumers.run!(rocky)
 		["routes", rocky] => Routes.run!(rocky)
+		["sql", rocky] => Sql.run!(rocky)
 		["dbos", worker, probe, counter] => Dbos.run!(worker, probe, counter)
 		["postgres", counter, probe] => Postgres.run!(counter, probe)
 		["postgres-package", rocky] => PostgresPackage.run!(rocky)

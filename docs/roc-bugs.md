@@ -31,6 +31,7 @@ named for it, and delete the item here. Add new items as you meet them.
 | 17. Reserved and shadowed names | Still present |
 | 18. Error messages that point at the wrong place | Not tested (no small repro) |
 | 19. `roc test` traps on rook-auth-postgres | Not tested (no small repro) |
+| 20. `boxy_lowering` segfault on a passed-on parameter record | Not tested (no small repro) |
 
 ## Wrong code: the program builds, then misbehaves
 
@@ -100,6 +101,17 @@ segfaulted for records of two or more fields.
 
 - **Workaround.** An annotated `FormFields.read` that rebuilds the `Try` with
   a `match` (`libraries/rook/Body.roc`).
+
+### 20. `boxy_lowering` segfault on a passed-on parameter record
+
+The guestbook's `add! = |db, item| db.execute!("INSERT ...", item)`, with
+`item` a record that a form decoder made, stops `roc check` with
+`Segmentation fault ... post-check boxy_lowering`. `{ ..item, author: item.author }`
+crashes too. The same call in a small app without the form is fine.
+
+- **Workaround.** Take the record apart and build it in the call:
+  `add! = |db, { author, message }| db.execute!("INSERT ...", { author, message })`
+  (`examples/apps/guestbook/Messages.roc`).
 
 ### 19. `roc test` traps on rook-auth-postgres
 

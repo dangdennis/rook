@@ -18,6 +18,7 @@ notes = SQLite.query("SELECT id,body FROM notes WHERE id > :after").all!(SQLite.
 | Module | What it does |
 | --- | --- |
 | SQLite | `open!(file, Preserve \| Wal \| Delete)`: a pool whose statements wait up to 5 seconds for another connection's lock. `query(text)` builds a bounded statement (a `SQLite.Query`); run it on `SQLite.pool(db)` or `SQLite.within(tx)`. `transaction!` begins an immediate write and `snapshot!` begins a deferred transaction for consistent reads. |
+| Checked | SQLite queries that the compiler checks against your migrations. See [Checked queries](#checked-queries). |
 | Migrate | `apply!(db, migrations)`: each `{ version, statements }` runs once, in one transaction, and is recorded in `rook_migrations` with its source. A recorded migration whose statements changed is a `HistoryMismatch`, so the history can only be appended to. |
 | Statement | A PostgreSQL statement written as a string literal: each `${value}` becomes a bound parameter (`$1`, `$2`, ...). The compiler refuses a literal with a value in quotes or a comment, a hand-written placeholder, or an open quote. `raw` is for trusted SQL built at run time. |
 | Postgres | The native platform's PostgreSQL pool: `open(deadline)`, `query!` for one statement, `transaction!` for a nonempty batch, and `migrate!`, which serializes start-up migrations across servers. |
@@ -45,6 +46,57 @@ saved = db.transaction!([remove_expired, save_returning_id])?
 The row decoder supports flat records with Str, I64, Bool and F64 fields. Use SQL aliases and cast unsupported types to text. JSON and JSONB columns are text. Extra fields are ignored. Missing or mismatched fields, including SQL NULL for a required field, fail decoding. Select an explicit null flag and a value with COALESCE when distinguishing nulls.
 
 A `Committed(UnexpectedOutput)` or `Committed(OutputLimit)` means the statement committed but the result was unusable. A `CommitUnknown` means the result was interrupted before confirmation. Reconcile writes by idempotency key before retrying. Roc field decoding happens after commit even for an explicit transaction.
+
+## Checked queries
+
+`Checked` runs SQLite queries that `roc check` has read. A query that names a missing table or column, binds or reads a value as the wrong type, or forgets that a value can be NULL is a compile error at the query's string.
+
+```roc
+import sql.Checked
+
+tables = Checked.catalog(migrations)
+
+Tables := [].{
+    catalog : {} -> Checked.Catalog
+    catalog = |_| tables
+}
+
+db : Checked(Tables)
+db = Checked.on(SQLite.pool(pool))
+
+notes : List({ id : I64, tag : Try(Str, [Null]) })
+notes = db.all!("SELECT id, tag FROM notes WHERE id > :after", { after: 0.I64 })?
+```
+
+The tables come from the same `migrations` that `Migrate.apply!` runs, so there is no schema file to keep in step. A migration that renames a column stops every query that still uses the old name.
+
+```
+It returned this error message:
+    column `titel` does not exist in `books` (did you mean `title`?)
+```
+
+`all!`, `one!`, `optional!` and `first!` work as they do on `SQLite.Query`. `execute!` runs a statement without result rows. Use `Checked.on(SQLite.within(tx))` in a transaction and `db.with_limits(limits)` to bound the rows, time and bytes that reads use.
+
+| SQLite column | Field of a row or parameter |
+| --- | --- |
+| INTEGER | `I64` |
+| REAL | `F64` |
+| TEXT | `Str` |
+| BLOB | `Checked.Blob`, with `Checked.Blob.from_bytes` and `to_bytes` |
+| Any of them, when it can be NULL | `Try(I64, [Null])`, and so on |
+
+What the check does not cover:
+
+- It reads SELECT, INSERT, UPDATE and DELETE, and the SQLite functions it knows. For other statements, functions such as those an extension adds, and SQL built at run time, use `SQLite.query`.
+- It trusts a column's declared type. SQLite can store text in an INTEGER column unless the table is STRICT. A value of another type is an `UnexpectedType` error when the row is read.
+- A column declared NUMERIC, DATETIME or with no type, and a value such as `json_extract(...)`, can hold anything. The check accepts any field type and SQLite's answer is checked when the row is read.
+- Constraints still fail at run time: a duplicate key, a missing parent row or a CHECK.
+- The compiler skips a query in a function that nothing in the app calls. Run `roc check` on the app's `main.roc`. A module checked by itself may pass with a wrong query.
+- Parameters are written `:name`. Double quotes are for names; write text in single quotes.
+
+Roc 0.1.0 can crash while checking a call that passes on a record from a function's argument. Build the record in the call: `|db, { author, message }| db.execute!("INSERT ...", { author, message })`. This is item 20 in [Roc 0.1.0 bugs](../../docs/roc-bugs.md).
+
+The check runs in the compiler, through a string literal's `from_quote`. The idea of checking SQL there, and of learning a record's fields from its parser, comes from [roc-pg](https://github.com/niclas-ahden/roc-pg), which does it for PostgreSQL.
 
 ## Composable SQLite queries
 

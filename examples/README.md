@@ -9,13 +9,15 @@ repository root after `mise run setup`.
 | [hello](hello/main.roc) | The smallest Rook server, with its middleware |
 | [todo](todo) | A todo app over SQLite with HTML pages, a JSON API, signed sessions, CSRF protection and in-process tests |
 | [potluck](potluck) | A full-stack app: a [Joy](https://github.com/niclas-ahden/joy) front end and a Rook server that share types, routes and views |
+| [agents](agents/Web.roc) | A reading list whose routes are also tools for agents, with a consent page and in-process tests |
 | [http](http/main.roc) | Rook's request and response values without a server |
 | [packages](packages) | One small basic-cli program for each library that needs no platform. `zig build packages-test` runs each against the published form of its library |
 | [plain](plain/main.roc) | An app on the web platform with no framework, the baseline of `zig build examples/bench` |
 
 ```sh
 zig build examples/todo        # http://127.0.0.1:8000
-zig build examples/test        # the HTTP example and the todo example's in-process tests
+zig build examples/agents      # http://127.0.0.1:8000, and /mcp for an agent
+zig build examples/test        # the HTTP example and the in-process tests of todo and agents
 zig build examples/smoke       # the todo example over real HTTP (needs port 8000 free)
 zig build examples/potluck     # http://localhost:8000, with hot reloading
 zig build examples/potluck-test # the potluck example over real HTTP (needs port 8000 free)

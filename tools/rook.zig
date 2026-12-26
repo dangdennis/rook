@@ -53,7 +53,8 @@ const usage =
 ;
 
 /// `args` follow `rook [-C DIR]`; the caller has entered DIR.
-pub fn run(repo: Repo, args: []const []const u8) !void {
+/// `invoked` is what the user typed for `rook`, often a path such as vendor/rook/bin/rook.
+pub fn run(repo: Repo, invoked: []const u8, args: []const []const u8) !void {
     const command = if (args.len > 0) args[0] else fail("{s}", .{usage});
     const rest = args[1..];
 
@@ -72,7 +73,7 @@ pub fn run(repo: Repo, args: []const []const u8) !void {
     // Commands that need no app.
     if (is(command, "roc") and rest.len >= 2) roc.run(repo, rest[0], rest[1], rest[2..]);
     if (is(command, "build") and rest.len >= 2) return roc.build(repo, rest[0], rest[1], rest[2..]);
-    if (is(command, "new") and rest.len == 1) return new(repo, rest[0]);
+    if (is(command, "new") and rest.len == 1) return new(repo, invoked, rest[0]);
     if (is(command, "generate") and rest.len >= 1) return generate(repo, rest);
     if (is(command, "docs")) return docs(repo, rest);
     if (is(command, "sql") and rest.len >= 1 and is(rest[0], "check")) {
@@ -114,7 +115,7 @@ fn app(repo: Repo) Project {
     return Project.load(repo, repo.absolute("."));
 }
 
-fn new(repo: Repo, name: []const u8) void {
+fn new(repo: Repo, invoked: []const u8, name: []const u8) void {
     const valid = Regex.compile(repo.arena, "[a-z][a-z0-9_-]{0,62}", .{}) catch oom();
     if (valid.fullMatch(repo.arena, name) == null) fail("Supply an app name using lowercase letters, numbers, hyphens or underscores.", .{});
     const here = repo.absolute(".");
@@ -132,7 +133,7 @@ fn new(repo: Repo, name: []const u8) void {
         const path = std.fs.path.join(repo.arena, &.{ dir, file[0] }) catch oom();
         cwd.writeFile(repo.io, .{ .sub_path = path, .data = file[1] }) catch |err| fail("Cannot write {s}: {t}", .{ path, err });
     }
-    repo.out(std.fmt.allocPrint(repo.arena, "Created {s}. Serve it with: rook -C {s} dev\n", .{ dir, dir }) catch oom());
+    repo.out(std.fmt.allocPrint(repo.arena, "Created {s}. Serve it with:\n\n  {s} -C {s} dev\n\nThen open http://127.0.0.1:3000/hello/you\n", .{ dir, invoked, dir }) catch oom());
 }
 
 /// Whether the absolute path `dir` is `root` or below it.

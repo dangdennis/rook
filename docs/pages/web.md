@@ -4,7 +4,7 @@ The shop's order form renders on the server. Check the response for an order tha
 
 ## Check a form submission
 
-Keep the shop running and open [the order form](http://127.0.0.1:8000/orders). Try two submissions:
+Keep the shop running and open [the order form](http://127.0.0.1:3000/orders). Try two submissions:
 
 - Give it an unused ID and leave the title blank. The page shows an error beside the form.
 - Reuse the ID you saved, this time with a different title. The original order is unchanged.
@@ -13,7 +13,7 @@ Open your browser's Network panel before submitting to see the response codes: `
 
 ## Render on the server
 
-Find `form`, `listing` and `detail` in `Orders.roc`. The form gives `Html.text` each field error. The list uses the typed order route to make the detail links. Change the `Orders` heading in the form to `Shop orders`, restart with `zig build rook/shop`, and reload `/orders` to see the new heading.
+Find `form`, `listing` and `detail` in `shop/Orders.roc`. The form gives `Html.text` each field error. The list uses the typed order route to make the detail links. Change the `Orders` heading in the form to `Shop orders`, save, and reload `/orders` after the rebuild to see the new heading.
 
 For a full document rather than the generated fragment, return `Html.document_response` from a view like this:
 

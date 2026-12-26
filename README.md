@@ -22,8 +22,8 @@ inside your app's repository and create the app beside it:
 
 ```sh
 system=linux-x86_64    # or macos-arm64
-curl -fLO "https://github.com/dangdennis/rook/releases/download/v0.1.0/rook-0.1.0-$system.tar.gz"
-mkdir -p vendor/rook && tar -xzf "rook-0.1.0-$system.tar.gz" -C vendor/rook --strip-components=1
+curl -fLO "https://github.com/dangdennis/rook/releases/download/v0.2.0/rook-0.2.0-$system.tar.gz"
+mkdir -p vendor/rook && tar -xzf "rook-0.2.0-$system.tar.gz" -C vendor/rook --strip-components=1
 vendor/rook/bin/rook setup           # the Roc compiler and packages, into vendor/rook
 vendor/rook/bin/rook new shop        # shop/main.roc and shop/rook.toml
 vendor/rook/bin/rook -C shop dev     # http://127.0.0.1:3000/hello/you
@@ -54,7 +54,7 @@ request must pass, and `mise run doctor` says what is missing.
 `rook`, `rook-log`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace`, `llm` and
 `stripe` need no platform, so any Roc 0.1.0 app can import one by its URL, on
 basic-cli for example, with nothing to unpack. Each has its own
-[release](https://github.com/dangdennis/rook/releases), such as `rook-mail-0.1.0`,
+[release](https://github.com/dangdennis/rook/releases), such as `rook-mail-0.2.0`,
 with the URL and a whole program to copy. See
 [Import one library by URL](docs/pages/packages.md#import-one-library-by-url).
 
@@ -73,4 +73,4 @@ with the URL and a whole program to copy. See
 
 Rook is before 1.0, so any release can include breaking changes.
 [Releases and versions](docs/releases.md) lists the packages and platforms that
-0.1 covers. Rook is under the [Universal Permissive License 1.0](LICENSE).
+a release covers. Rook is under the [Universal Permissive License 1.0](LICENSE).

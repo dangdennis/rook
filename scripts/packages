@@ -10,7 +10,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 output=$1
-names="rook-log rook rook-mail rook-mcp rook-s3 rook-trace llm"
+names="rook-log rook rook-mail rook-mcp rook-s3 rook-trace llm stripe"
 repository=https://github.com/dangdennis/rook
 version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
 roc="$PWD/.tools/roc/roc"

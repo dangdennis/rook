@@ -296,5 +296,7 @@ oauth! = |storage| {
 	Testing.that(owner_of!("access-c5", 1_100)? == "bob", "ending one account's connections reached another")?
 
 	Testing.that(register!("four", 1_100, 2)? == Added, "a stale agent kept its place")?
-	Testing.that((client!("one") ? down) != None and (client!("two") ? down) == None, "the wrong agent was cleared")
+	Testing.that((client!("one") ? down) != None and (client!("two") ? down) == None, "the wrong agent was cleared")?
+	code!("c7", "alice")?
+	Testing.that(register!("five", 2_100, 1)? == Added and (client!("one") ? down) == None, "an expired code or connection kept its agent's place")
 }

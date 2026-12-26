@@ -73,6 +73,8 @@ SqliteAuth :: [].{
 		add_client!: |{ client, now, stale, capacity }| SQLite.transaction!(
 			db,
 			|tx| {
+				tx.execute!({ query: "DELETE FROM rook_oauth_codes WHERE expires<=:now", params: { now: now } })?
+				tx.execute!({ query: "DELETE FROM rook_oauth_connections WHERE expires<=:now", params: { now: now } })?
 				tx.execute!({ query: drop_stale_clients, params: { stale: stale } })?
 				added : List({ id : Str })
 				added = SQLite.query(insert_client).all!(SQLite.within(tx), { id: client.id, name: client.name, redirects: Json.to_str(client.redirects), now, capacity })?

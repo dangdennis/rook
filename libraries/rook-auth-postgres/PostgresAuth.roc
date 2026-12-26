@@ -112,7 +112,13 @@ PostgresAuth :: [].{
 				\\ WHERE (SELECT COUNT(*) FROM rook_oauth_clients) < ${most}::bigint
 				\\RETURNING id
 			rows : List({ id : Str })
-			rows = db.transaction!(["LOCK TABLE rook_oauth_clients IN SHARE ROW EXCLUSIVE MODE", cleared, added]) ? |_| Unavailable
+			rows = db.transaction!([
+				"LOCK TABLE rook_oauth_clients IN SHARE ROW EXCLUSIVE MODE",
+				"DELETE FROM rook_oauth_codes WHERE expires <= ${at}::bigint",
+				"DELETE FROM rook_oauth_connections WHERE expires <= ${at}::bigint",
+				cleared,
+				added,
+			]) ? |_| Unavailable
 			Ok(if (rows.is_empty()) Full else Added)
 		},
 		client!: |id| {
@@ -154,7 +160,7 @@ PostgresAuth :: [].{
 				\\SELECT ${id}, ${client}, owner, ${resource}, scope, ${code}, ${access}, ${access_until}::bigint, ${refresh}, ${at}::bigint, ${until}::bigint
 				\\FROM taken RETURNING scope
 			rows : List({ scope : Str })
-			rows = db.transaction!([ended, started]) ? |_| Unavailable
+			rows = db.transaction!([one_exchange, ended, started]) ? |_| Unavailable
 			match rows {
 				[row] => Ok(Granted(row.scope))
 				_ => Ok(Refused)
@@ -179,7 +185,7 @@ PostgresAuth :: [].{
 				\\)
 				\\SELECT scope, access_expires FROM moved
 			rows : List({ scope : Str, access_expires : I64 })
-			rows = db.transaction!([reused, "DELETE FROM rook_oauth_replaced WHERE expires <= ${at}::bigint", replaced]) ? |_| Unavailable
+			rows = db.transaction!([one_exchange, reused, "DELETE FROM rook_oauth_replaced WHERE expires <= ${at}::bigint", replaced]) ? |_| Unavailable
 			match rows {
 				[row] => Ok(Granted(row))
 				_ => Ok(Refused)
@@ -279,3 +285,8 @@ run! = |db, statements| {
 }
 
 expect PostgresAuth.schema.len() == 3
+
+## Take codes and refresh tokens in turn, so that the second of two concurrent uses sees
+## the first and ends the connection.
+one_exchange : Statement
+one_exchange = "LOCK TABLE rook_oauth_connections IN SHARE ROW EXCLUSIVE MODE"

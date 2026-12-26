@@ -65,16 +65,16 @@ OAuth :: { issuer : Str, endpoint : Str, scopes : List(Offered), storage : Stora
 	## space-separated list and `resource` the endpoint's URL. Each operation is one
 	## transaction.
 	##
-	## - `add_client!`: delete clients made by `stale` that have no code or connection,
-	##   then add this one unless `capacity` are left.
+	## - `add_client!`: delete expired codes and connections, then clients made by
+	##   `stale` that have none left, then add this one unless `capacity` are left.
 	## - `add_code!`: delete expired codes, then add this one.
 	## - `redeem!`: end the connection that came from this code, if any, since a second
 	##   use means the code leaked. Then, if the code is unexpired and every other field
-	##   matches, delete it and start the connection.
+	##   matches, delete it and start the connection. Take concurrent uses in turn.
 	## - `refresh!`: if `refresh` was already replaced, end its connection. Otherwise, if
 	##   it belongs to a live connection of this client and resource, replace both
 	##   tokens and remember the old one. The access token never outlives the
-	##   connection.
+	##   connection. Take concurrent uses in turn.
 	## - `find!`: the live connection with this unexpired access token.
 	## - `list!`: the owner's live connections, newest first.
 	## - `revoke!`: end the connections that `Which` names.

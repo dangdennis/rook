@@ -11,7 +11,7 @@ import RouteTool
 ## versions (2026-07-28) and legacy `initialize` clients (2025-03-26 through
 ## 2025-11-25).
 ##
-## Name the routes that are also tools, each with the scope a caller needs:
+## Name the routes that are also tools, each with the scopes a caller needs:
 ##
 ## ```roc
 ## # Behind a guard that checks the access token and makes the routes' context. The
@@ -20,8 +20,8 @@ import RouteTool
 ##     tools = Mcp.toolset(
 ##         { name: "library", version: "1.0.0", instructions: "" },
 ##         [
-##             Mcp.expose(list_books, { name: "list_books", description: "List my books.", scope: "books:read" }),
-##             Mcp.expose(add_book, { name: "add_book", description: "Add a book.", scope: "books:write" }),
+##             Mcp.expose(list_books, { name: "list_books", description: "List my books.", scopes: ["books:read"] }),
+##             Mcp.expose(add_book, { name: "add_book", description: "Add a book.", scopes: ["books:write"] }),
 ##         ],
 ##     )
 ##     Route.post("/mcp").handle(
@@ -145,11 +145,11 @@ Mcp :: [].{
 	}
 
 	## What a tool made from a route is called. The model reads `description` to choose
-	## a tool. A caller without `scope` neither sees nor runs it.
-	Exposure : { name : Str, description : Str, scope : Scope }
+	## a tool. A caller without all of `scopes`, one or more, neither sees nor runs it.
+	Exposure : { name : Str, description : Str, scopes : List(Scope) }
 
-	## A tool and the scope it needs. `expose` and `scoped` make one.
-	Offer(ctx, err) :: { tool : Tool, scope : Scope, run! : (Req, err -> Res), Req, ctx, Call => Try(Outcome, err) }
+	## A tool and the scopes it needs. `expose` and `scoped` make one.
+	Offer(ctx, err) :: { tool : Tool, scopes : List(Scope), run! : (Req, err -> Res), Req, ctx, Call => Try(Outcome, err) }
 
 	## Make a route a tool. Its path parameters, query fields and body fields become one
 	## object of arguments, with the schemas the route already has. A call gives the
@@ -164,7 +164,7 @@ Mcp :: [].{
 	## body that is not a form or a JSON object, one with the same field in two places,
 	## or one documented to answer only something else, such as HTML.
 	expose : Route.Action(ctx, Res, err), Exposure -> Offer(ctx, err)
-	expose = |action, { name, description, scope }| {
+	expose = |action, { name, description, scopes }| {
 		if !is_tool_name(name) {
 			crash "A tool name has 1 to 64 letters, digits, _ or -: ${name}"
 		}
@@ -172,7 +172,7 @@ Mcp :: [].{
 		handle! = action.handle!
 		Offer.{
 			tool: { name, title: name.replace_each("_", " "), description, input_schema: plan.schema, read_only: action.info.method == "GET" },
-			scope,
+			scopes: needed(name, scopes),
 			run!: |render_error, req, ctx, call| match RouteTool.request(plan, req, call.arguments) {
 				Err(BadArguments(message)) => Ok(Failed(message))
 				Ok(built) => match handle!(built, ctx) {
@@ -187,10 +187,10 @@ Mcp :: [].{
 	}
 
 	## A tool of your own beside the exposed routes.
-	scoped : Handler(ctx), Scope -> Offer(ctx, err)
-	scoped = |handler, scope| {
+	scoped : Handler(ctx), List(Scope) -> Offer(ctx, err)
+	scoped = |handler, scopes| {
 		go! = handler.run!
-		Offer.{ tool: handler.tool, scope, run!: |_, _, ctx, call| Ok(go!(ctx, call)) }
+		Offer.{ tool: handler.tool, scopes: needed(handler.tool.name, scopes), run!: |_, _, ctx, call| Ok(go!(ctx, call)) }
 	}
 
 	Toolset(ctx, err) :: { about : { name : Str, version : Str, instructions : Str }, offers : List(Offer(ctx, err)), render_error : Req, err -> Res }.{
@@ -202,26 +202,27 @@ Mcp :: [].{
 
 		## The scopes the tools need, without repeats.
 		scopes : Toolset(ctx, err) -> List(Scope)
-		scopes = |set| set.offers.fold([], |all, offer| if (all.contains(offer.scope)) all else all.append(offer.scope))
+		scopes = |set| set.offers.fold([], |all, offer| all.concat(offer.scopes.drop_if(|scope| all.contains(scope))))
 
 		## Answer one request from an authenticated caller. `scopes` are the ones the
 		## caller was granted, and `context` is what the routes' handlers get. A call
-		## without the tool's scope is a 403 that names it. An error the app would answer
-		## with a 5xx comes back as `Err`, so the app logs and answers it as usual.
+		## that lacks one of the tool's scopes is a 403 that names them all. An error the
+		## app would answer with a 5xx comes back as `Err`, so the app logs and answers it
+		## as usual.
 		serve! : Toolset(ctx, err), { request : Req, scopes : List(Scope), context : ctx } => Try(Res, err)
 		serve! = |set, { request, scopes: granted, context }| {
 			server = |offers| { name: set.about.name, version: set.about.version, instructions: set.about.instructions, tools: offers.map(|offer| offer.tool) }
 			match Mcp.receive(server(set.offers), request) {
-				Reply(_) => match Mcp.receive(server(set.offers.keep_if(|offer| granted.contains(offer.scope))), request) {
+				Reply(_) => match Mcp.receive(server(set.offers.keep_if(|offer| holds(granted, offer.scopes))), request) {
 					Reply(res) => Ok(res)
 					Call(_) => Ok(Res.forbidden())
 				}
 				Call(call) => match set.offers.find_first(|offer| offer.tool.name == call.tool) {
-					Ok(offer) if granted.contains(offer.scope) => {
+					Ok(offer) if holds(granted, offer.scopes) => {
 						go! = offer.run!
 						Ok(Mcp.reply(call, go!(set.render_error, request, context, call)?))
 					}
-					Ok(offer) => Ok(Res.forbidden().set_header("WWW-Authenticate", "Bearer error=\"insufficient_scope\", scope=\"${offer.scope.to_str()}\""))
+					Ok(offer) => Ok(Res.forbidden().set_header("WWW-Authenticate", "Bearer error=\"insufficient_scope\", scope=\"${Scope.join(offer.scopes)}\""))
 					Err(_) => Ok(Res.forbidden())
 				}
 			}
@@ -239,6 +240,15 @@ Mcp :: [].{
 		Toolset.{ about, offers, render_error: App.error_response }
 	}
 }
+
+holds : List(Scope), List(Scope) -> Bool
+holds = |granted, scopes| scopes.all(|scope| granted.contains(scope))
+
+## A tool without a scope would run for every connected agent.
+needed : Str, List(Scope) -> List(Scope)
+needed = |name, scopes| if (scopes.is_empty()) (crash "The tool ${name} needs at least one scope") else scopes
+
+expect holds(["a:read", "b:write"], ["b:write", "a:read"]) and !holds(["b:write"], ["b:write", "a:read"])
 
 is_tool_name : Str -> Bool
 is_tool_name = |name| {

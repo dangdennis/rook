@@ -147,7 +147,7 @@ Manual :: [].{
 									Html.div(
 										[Attr.class("cards")],
 										[
-											card("/guide/quickstart.html", "Run your first app", "Send an HTTP request and test the route."),
+											card("/guide/quickstart.html", "Run your first app", "Download Rook, create an app and send it a request."),
 											card("/guide/features.html", "Create your first order", "Follow a form from the browser to the database."),
 										],
 									),

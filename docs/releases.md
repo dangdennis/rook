@@ -25,6 +25,8 @@ What a Rook release covers and what a version number promises.
 - Each release works with one Roc version, the one in
   [`.roc-version`](../.roc-version). Rook 0.1 and 0.2 need Roc 0.1.0. The
   release after them needs the nightly in that file.
+  The manual's footer and the README name the published release's Roc, so change
+  both in the release's pull request.
 
 ## Packages
 

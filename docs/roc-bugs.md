@@ -1,11 +1,11 @@
-# Roc 0.1.0 bugs and limits
+# Roc bugs and limits
 
-Rook pins Roc 0.1.0. This page lists the compiler bugs and limits that work on
+Rook pins Roc `nightly-2026-12-26-fe36e5c`. This page lists the compiler bugs and limits that work on
 Rook has met, with a small example where one helps, the workaround in this
 repository, and the test that shows the bug if the workaround goes. On
 2026-12-08 every item was checked against the nightly
 `nightly-2026-12-06-c26ff89`; the status column of the summary is from that
-check.
+check, except item 21.
 
 When a compiler release fixes an item, remove its workaround, run the test
 named for it, and delete the item here. Add new items as you meet them.
@@ -32,6 +32,7 @@ named for it, and delete the item here. Add new items as you meet them.
 | 18. Error messages that point at the wrong place | Not tested (no small repro) |
 | 19. `roc test` traps on rook-auth-postgres | Not tested (no small repro) |
 | 20. `boxy_lowering` segfault on a passed-on parameter record | Not tested (no small repro) |
+| 21. `boxy_lowering` trap on an early `return` in a route's closure | Present on nightly-2026-12-26 |
 
 ## Wrong code: the program builds, then misbehaves
 
@@ -59,7 +60,9 @@ Req :: { time : Try(Instant, [NoClock]), ... }.{
 - **Workaround.** `Req.time` in `libraries/rook/Req.roc` builds a new value
   with a `match`. `platforms/web/upstream/platform/Tcp.roc` (`read_line!`) uses
   `match` instead of `?` for the same reason. In handlers, `x ? |_| NewTag`
-  is safe too.
+  is safe too. On nightlies since 2026-12-20 a bare `?` on the `href` or `url` of a
+  `.params` route can also crash an optimized build: write
+  `route.href(params) ? |BadRequest(reason)| BadRequest(reason)`.
 - **Test.** `zig build rook/test-routes`: the `/clock` handler in
   `tests/routes/main.roc` crashes the route test app without
   the workaround.
@@ -124,7 +127,16 @@ body of `reserve!` in `PostgresAuth.throttle` is replaced by an error.
   rook/test-storage` runs it against PostgreSQL. The website keeps its
   expectations in modules that do not import its store.
 
-## Features that 0.1.0 does not have
+### 21. `boxy_lowering` trap on an early `return` in a route's closure
+
+`return Err(BadRequest(...))` in the closure that writes a `.params` route's URL
+stops `roc check --no-cache` and `roc test` with a trap. Nightlies before
+2026-12-20 do not have it.
+
+- **Workaround.** `require_count(...)?` in `libraries/rook/Route.roc`.
+- **Test.** `zig build examples/test` checks apps with `.params` routes.
+
+## Features that Roc does not have
 
 6. **A record builder with one field** is "not yet implemented":
    `{ q: F.text("q") }.F`. Give the builder type a `map` and use that.

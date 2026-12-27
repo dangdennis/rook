@@ -1,6 +1,6 @@
 # Rook native web platform
 
-Rook extends basic-webserver 0.22.0 with a native PostgreSQL pool, WebAuthn, Argon2id password hashing, random bytes, background calls and SQLite journal preservation. It also bounds the total time a client may take to send a request, and lets in-flight requests finish after a Roc crash. The optional DBOS build adds host effects from the Rust SDK. Application code targets Roc 0.1.0. The upstream source and license notices are vendored in `upstream/` at commit `4536fe566ad2649b7e1245ed8326af36668eb57d` (UPL-1.0), without upstream's Python scripts: `tools/host.zig` builds and bundles the host, and `tools/notices.zig` writes `THIRD_PARTY_LICENSES.md`.
+Rook extends basic-webserver 0.22.0 with a native PostgreSQL pool, WebAuthn, Argon2id password hashing, random bytes, background calls and SQLite journal preservation. It also bounds the total time a client may take to send a request, and lets in-flight requests finish after a Roc crash. The optional DBOS build adds host effects from the Rust SDK. Application code targets the Roc in `.roc-version`. The upstream source and license notices are vendored in `upstream/` at commit `4536fe566ad2649b7e1245ed8326af36668eb57d` (UPL-1.0), without upstream's Python scripts: `tools/host.zig` builds and bundles the host, and `tools/notices.zig` writes `THIRD_PARTY_LICENSES.md`.
 
 ## Memory allocation
 

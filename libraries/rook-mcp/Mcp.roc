@@ -176,10 +176,10 @@ Mcp :: [].{
 			run!: |render_error, req, ctx, call| match RouteTool.request(plan, req, call.arguments) {
 				Err(BadArguments(message)) => Ok(Failed(message))
 				Ok(built) => match handle!(built, ctx) {
-					Ok(res) => Ok(outcome(res))
+					Ok(res) => Ok(outcome_of(res))
 					Err(err) => {
 						res = render_error(built, err)
-						if (res.status().to_u16() >= 500) Err(err) else Ok(outcome(res))
+						if (res.status().to_u16() >= 500) Err(err) else Ok(outcome_of(res))
 					}
 				}
 			},
@@ -256,8 +256,8 @@ is_tool_name = |name| {
 	!bytes.is_empty() and bytes.len() <= 64 and bytes.all(|byte| (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or byte == '_' or byte == '-')
 }
 
-outcome : Res -> Mcp.Outcome
-outcome = |res| match RouteTool.read(res) {
+outcome_of : Res -> Mcp.Outcome
+outcome_of = |res| match RouteTool.read(res) {
 	Ok(value) => Done(value)
 	Err(Refused(message)) => Failed(message)
 }

@@ -42,9 +42,9 @@ Function :: [].{
 			}
 			_ => {}
 		}
-		rule = takes.find_first(|f| f.name == name)
+		known = takes.find_first(|f| f.name == name)
 			? |_| "the checker doesn't know the function `${name}`${Relation.hint(name, names)}; run this query with SQLite.query if SQLite has it"
-		counted(name, count, rule.least, rule.most)?
+		counted(name, count, known.least, known.most)?
 		if (name == "json_object" or name == "jsonb_object") and count % 2 == 1 {
 			return Err("json_object() takes names and values in pairs")
 		}
@@ -53,7 +53,7 @@ Function :: [].{
 			Real => Real
 			_ => Number
 		}
-		type = match rule.gives {
+		type = match known.gives {
 			Fixed(fixed) => fixed
 			Same => first.value.type
 			Numeric => numeric
@@ -69,7 +69,7 @@ Function :: [].{
 				Number
 			}
 		}
-		nullable = match rule.null {
+		nullable = match known.null {
 			Never => False
 			Sometimes => True
 			WithNull => any_null

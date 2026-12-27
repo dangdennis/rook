@@ -520,8 +520,8 @@ expect {
 }
 
 # Views after a change to their tables
-after : List(Str), Str, List(Row.Field) -> Str
-after = |statements, sql, row| {
+tables_after : List(Str), Str, List(Row.Field) -> Str
+tables_after = |statements, sql, row| {
 	made = ["CREATE TABLE t(x TEXT NOT NULL, n INTEGER NOT NULL)", "CREATE TABLE other(x TEXT)", "CREATE VIEW every AS SELECT * FROM t", "CREATE VIEW one AS SELECT x FROM t"]
 	match Catalog.from_migrations([{ version: 1, statements: made.concat(statements) }]).check(sql, Record([]), Record(row)) {
 		Ok({}) => "ok"
@@ -529,12 +529,12 @@ after = |statements, sql, row| {
 	}
 }
 
-expect after([], "SELECT x FROM one", [field("x", Text)]) == "ok"
-expect after(["ALTER TABLE t ADD COLUMN extra REAL"], "SELECT * FROM every", [field("x", Text), field("n", Integer), maybe("extra", Real)]) == "ok"
-expect after(["ALTER TABLE t RENAME COLUMN n TO m"], "SELECT m FROM every", [field("m", Integer)]) == "ok"
-expect after(["ALTER TABLE t RENAME COLUMN x TO y"], "SELECT x FROM one", [field("x", Text)]) == "the view `one` uses a name that a later migration changes; add a migration that drops the view and creates it again"
-expect after(["ALTER TABLE t RENAME COLUMN x TO y", "ALTER TABLE t ADD COLUMN x TEXT"], "SELECT x FROM one", [maybe("x", Text)]) != "ok"
-expect after(["ALTER TABLE t RENAME COLUMN x TO y", "DROP VIEW one", "CREATE VIEW one AS SELECT y FROM t"], "SELECT y FROM one", [field("y", Text)]) == "ok"
-expect after(["ALTER TABLE other RENAME COLUMN x TO y"], "SELECT x FROM one", [field("x", Text)]) == "ok"
-expect after(["CREATE TABLE new_t(x INTEGER, n INTEGER)", "DROP TABLE t", "ALTER TABLE new_t RENAME TO t"], "SELECT x FROM one", [maybe("x", Integer)]) == "ok"
-expect after(["DROP TABLE t"], "SELECT x FROM other", [maybe("x", Text)]) == "in the view `every`, table `t` does not exist in the migrations"
+expect tables_after([], "SELECT x FROM one", [field("x", Text)]) == "ok"
+expect tables_after(["ALTER TABLE t ADD COLUMN extra REAL"], "SELECT * FROM every", [field("x", Text), field("n", Integer), maybe("extra", Real)]) == "ok"
+expect tables_after(["ALTER TABLE t RENAME COLUMN n TO m"], "SELECT m FROM every", [field("m", Integer)]) == "ok"
+expect tables_after(["ALTER TABLE t RENAME COLUMN x TO y"], "SELECT x FROM one", [field("x", Text)]) == "the view `one` uses a name that a later migration changes; add a migration that drops the view and creates it again"
+expect tables_after(["ALTER TABLE t RENAME COLUMN x TO y", "ALTER TABLE t ADD COLUMN x TEXT"], "SELECT x FROM one", [maybe("x", Text)]) != "ok"
+expect tables_after(["ALTER TABLE t RENAME COLUMN x TO y", "DROP VIEW one", "CREATE VIEW one AS SELECT y FROM t"], "SELECT y FROM one", [field("y", Text)]) == "ok"
+expect tables_after(["ALTER TABLE other RENAME COLUMN x TO y"], "SELECT x FROM one", [field("x", Text)]) == "ok"
+expect tables_after(["CREATE TABLE new_t(x INTEGER, n INTEGER)", "DROP TABLE t", "ALTER TABLE new_t RENAME TO t"], "SELECT x FROM one", [maybe("x", Integer)]) == "ok"
+expect tables_after(["DROP TABLE t"], "SELECT x FROM other", [maybe("x", Text)]) == "in the view `every`, table `t` does not exist in the migrations"

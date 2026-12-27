@@ -975,9 +975,7 @@ named_endpoint = |ep, fields| {
 		},
 		write: |record| {
 			values = Dict.from_list(UrlRecord.values(record))
-			if values.len() != fields.len() {
-				return Err(BadRequest("Wrong path fields"))
-			}
+			require_count(values.len(), fields.len())?
 			links = fields.map_try(
 				|(label, f)| {
 					v = values.get(label) ? |_| BadRequest("Missing path field: ${label}")
@@ -1004,6 +1002,9 @@ named_endpoint = |ep, fields| {
 		},
 	}
 }
+
+require_count : U64, U64 -> Try({}, [BadRequest(Str)])
+require_count = |actual, expected| if (actual == expected) Ok({}) else Err(BadRequest("Wrong path fields"))
 
 checked_method : Captured(a, link, location) -> Str
 checked_method = |ep| {

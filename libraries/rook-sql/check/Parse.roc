@@ -378,11 +378,11 @@ membership = |p, at, value, negated| {
 
 whole_table : Str -> Syntax.Select
 whole_table = |table| {
-	source : Syntax.Source
-	source = { from: Table(table), alias: "", join: First, on: Nothing }
-	core : Syntax.Core
-	core = Pick({ outputs: [Star], from: [source], where_: [], group: [], having: [], windows: [] })
-	{ with_: [], cores: [core], order: [], limit: [] }
+	whole : Syntax.Source
+	whole = { from: Table(table), alias: "", join: First, on: Nothing }
+	pick : Syntax.Core
+	pick = Pick({ outputs: [Star], from: [whole], where_: [], group: [], having: [], windows: [] })
+	{ with_: [], cores: [pick], order: [], limit: [] }
 }
 
 prefixed : Parse, U64 -> Parse.Step(Syntax.Expr)
@@ -914,8 +914,8 @@ delete = |p, at, with_| {
 	Ok((Delete({ with_, table, alias: name, where_, returning: outputs }), end))
 }
 
-read : Str -> Str
-read = |sql| match Parse.of(sql) {
+read_sql : Str -> Str
+read_sql = |sql| match Parse.of(sql) {
 	Err(problem) => problem
 	Ok(p) => match p.statement() {
 		Err(problem) => problem
@@ -923,11 +923,11 @@ read = |sql| match Parse.of(sql) {
 	}
 }
 
-expect read("SELECT id, name FROM planets WHERE id = :id AND NOT a IS NOT NULL ORDER BY 1 DESC LIMIT 5 OFFSET 2;") == "ok"
-expect read("SELECT id, name FORM planets") == "syntax error near \"planets\" (line 1, column 22)"
-expect read("SELECT id FROM planets WHERE") == "syntax error: the SQL ends too early"
-expect read("DELETE FROM a; DELETE FROM b") == "write one statement in each query"
-expect read("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n) SELECT sum(i) OVER (PARTITION BY i ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM n") == "ok"
-expect read("INSERT INTO t(a,b) VALUES (1,2),(3,4) ON CONFLICT(a) DO UPDATE SET b=excluded.b WHERE b<3 RETURNING *") == "ok"
-expect read("SELECT CASE a WHEN 1 THEN 'x' ELSE CAST(b AS VARCHAR(20)) END, count(*) FILTER (WHERE a IN (1,2)) FROM t LEFT OUTER JOIN u USING (id), (SELECT 1) AS s") == "ok"
-expect read("CREATE TABLE a(x)") == "the checker reads SELECT, INSERT, UPDATE and DELETE; run other statements with SQLite.query"
+expect read_sql("SELECT id, name FROM planets WHERE id = :id AND NOT a IS NOT NULL ORDER BY 1 DESC LIMIT 5 OFFSET 2;") == "ok"
+expect read_sql("SELECT id, name FORM planets") == "syntax error near \"planets\" (line 1, column 22)"
+expect read_sql("SELECT id FROM planets WHERE") == "syntax error: the SQL ends too early"
+expect read_sql("DELETE FROM a; DELETE FROM b") == "write one statement in each query"
+expect read_sql("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n) SELECT sum(i) OVER (PARTITION BY i ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM n") == "ok"
+expect read_sql("INSERT INTO t(a,b) VALUES (1,2),(3,4) ON CONFLICT(a) DO UPDATE SET b=excluded.b WHERE b<3 RETURNING *") == "ok"
+expect read_sql("SELECT CASE a WHEN 1 THEN 'x' ELSE CAST(b AS VARCHAR(20)) END, count(*) FILTER (WHERE a IN (1,2)) FROM t LEFT OUTER JOIN u USING (id), (SELECT 1) AS s") == "ok"
+expect read_sql("CREATE TABLE a(x)") == "the checker reads SELECT, INSERT, UPDATE and DELETE; run other statements with SQLite.query"

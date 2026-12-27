@@ -191,20 +191,20 @@ refused_in_address = [34, 40, 41, 44, 58, 59, 60, 62, 91, 92, 93]
 quoted_in_name : List(U8)
 quoted_in_name = [40, 41, 44, 46, 58, 59, 64, 91, 93]
 
-address : Str -> Str
-address = |raw| Mail.Address.parse(raw).map_ok(|found| found.to_str()) ?? "invalid"
+shown_address : Str -> Str
+shown_address = |raw| Mail.Address.parse(raw).map_ok(|found| found.to_str()) ?? "invalid"
 
-sender : Str -> Str
-sender = |raw| Mail.Sender.parse(raw).map_ok(|found| found.to_str()) ?? "invalid"
+shown_sender : Str -> Str
+shown_sender = |raw| Mail.Sender.parse(raw).map_ok(|found| found.to_str()) ?? "invalid"
 
-expect address(" ada@example.com ") == "ada@example.com"
-expect ["", "ada", "ada@example", "a b@c.d", "a@b.co,c@d.co", "<a@b.co>", "a@@b.co", "@b.co", "a@.co", "a@b.co.", "a@b..co", "a@b.co\r\nBcc: x@y.z"].all(|raw| address(raw) == "invalid")
+expect shown_address(" ada@example.com ") == "ada@example.com"
+expect ["", "ada", "ada@example", "a b@c.d", "a@b.co,c@d.co", "<a@b.co>", "a@@b.co", "@b.co", "a@.co", "a@b.co.", "a@b..co", "a@b.co\r\nBcc: x@y.z"].all(|raw| shown_address(raw) == "invalid")
 
-expect sender("updates@example.com") == "updates@example.com"
-expect sender("Example <updates@example.com>") == "Example <updates@example.com>"
-expect sender("\"Example, Inc.\" <updates@example.com>") == "\"Example, Inc.\" <updates@example.com>"
-expect sender("Example, Inc. <updates@example.com>") == "\"Example, Inc.\" <updates@example.com>"
-expect ["", "Example", "Example <updates>", "Example <a@b.co> x", "Ex\"ample <a@b.co>", "Example\r\nBcc: x@y.z <a@b.co>", "A <a@b.co>, B <c@d.co>"].all(|raw| sender(raw) == "invalid")
+expect shown_sender("updates@example.com") == "updates@example.com"
+expect shown_sender("Example <updates@example.com>") == "Example <updates@example.com>"
+expect shown_sender("\"Example, Inc.\" <updates@example.com>") == "\"Example, Inc.\" <updates@example.com>"
+expect shown_sender("Example, Inc. <updates@example.com>") == "\"Example, Inc.\" <updates@example.com>"
+expect ["", "Example", "Example <updates>", "Example <a@b.co> x", "Ex\"ample <a@b.co>", "Example\r\nBcc: x@y.z <a@b.co>", "A <a@b.co>, B <c@d.co>"].all(|raw| shown_sender(raw) == "invalid")
 
 expect Mail.Subject.parse("Receipt").is_ok()
 expect ["", "  ", "Receipt\r\nBcc: x@y.z", "Receipt\u(0000)"].all(|raw| Mail.Subject.parse(raw).is_err())

@@ -27,7 +27,7 @@ Temporal :: [].{
 				result = workflows!(example, http, grpc, repetitions, server)
 				_ = Server.halt!(server, 10)
 				match result {
-					Ok(summary) => Check.say!(summary)
+					Ok(report) => Check.say!(report)
 					Err(message) => Err("${message}\n--- the dev server printed:\n${Tool.read!(log) ?? ""}")
 				}
 			},

@@ -287,7 +287,7 @@ pub fn builds(repo: Repo) void {
     }
     var report: Object = .{ .arena = repo.arena };
     report.put("environment", str(environment(repo)));
-    report.put("compiler", str("Roc 0.1.0"));
+    report.put("compiler", str(std.fmt.allocPrint(repo.arena, "Roc {s}", .{repo.rocVersion()}) catch oom()));
     report.put("method", str("One speed build per app, two jobs, Roc cache disabled, OS file cache retained. Readiness polled every 2 ms. RSS sampled after TCP accept."));
     report.put("apps", results.value());
     writeReport(repo, "bench-build.json", report.value());

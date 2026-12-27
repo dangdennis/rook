@@ -48,14 +48,14 @@ test_one = { version: 1.I64, statements: ["CREATE TABLE a(x)"] }
 test_two : MigrationPlan.Migration
 test_two = { version: 2.I64, statements: ["CREATE TABLE b(x)", "CREATE INDEX b_x ON b(x)"] }
 
-applied = |migration| { version: migration.version, source: MigrationPlan.source(migration) }
+applied_row = |migration| { version: migration.version, source: MigrationPlan.source(migration) }
 
 expect MigrationPlan.pending([test_one, test_two], []) == Ok([test_one, test_two])
-expect MigrationPlan.pending([test_one, test_two], [applied(test_one)]) == Ok([test_two])
-expect MigrationPlan.pending([test_one, test_two], [applied(test_one), applied(test_two)]) == Ok([])
-expect MigrationPlan.pending([test_one], [applied(test_one), applied(test_two)])
+expect MigrationPlan.pending([test_one, test_two], [applied_row(test_one)]) == Ok([test_two])
+expect MigrationPlan.pending([test_one, test_two], [applied_row(test_one), applied_row(test_two)]) == Ok([])
+expect MigrationPlan.pending([test_one], [applied_row(test_one), applied_row(test_two)])
 	== Err(HistoryMismatch)
-expect MigrationPlan.pending([test_one, test_two], [applied(test_two)]) == Err(HistoryMismatch)
+expect MigrationPlan.pending([test_one, test_two], [applied_row(test_two)]) == Err(HistoryMismatch)
 expect {
 	edited = { version: 1.I64, source: "[\"DROP TABLE a\"]" }
 	MigrationPlan.pending([test_one, test_two], [edited]) == Err(HistoryMismatch)

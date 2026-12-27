@@ -3,7 +3,7 @@ platform "rook-dbos-worker"
 		workflows : List(Workflow)
 	}
 	exposes [Activity, Workflow]
-	packages { roc: "0.1.0" }
+	packages { roc: "nightly-2026-12-26-fe36e5c" }
 	provides { "rook_workflow_run": run! }
 	hosted {
 		"rook_workflow_name": Host.name!,

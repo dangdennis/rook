@@ -57,6 +57,7 @@ Web :: [].{
 				{ version: 1, statements: Books.schema },
 				{ version: 2, statements: SqliteAuth.schema },
 				{ version: 3, statements: SqliteAuth.oauth_schema },
+				{ version: 4, statements: SqliteAuth.oauth_index },
 			],
 		) ? |_| Fail("cannot migrate ${file}")
 		site = Deployment.local({ keys, csp: Csp.same_origin })
@@ -77,6 +78,7 @@ Web :: [].{
 				{ scope: "books:write", description: "Add books and mark them as finished" },
 			],
 			storage: SqliteAuth.oauth(db),
+			throttle: SqliteAuth.throttle(db),
 		}) ? |_| Fail("agents need an HTTPS origin")
 		csrf = { ..Csrf.config(site.session()), exempt: OAuth.csrf_exempt.append("/mcp") }
 		Ok({ db, site, csrf, accounts: $accounts, agents })

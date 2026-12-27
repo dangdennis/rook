@@ -60,7 +60,7 @@ see [Verifying Rook changes](references/rook.md#verifying-rook-changes).
   multi-line `expect` and its neighbours, and after the header.
 - Check exit statuses and diagnostics: a compiler may run expectations while
   also reporting a static error. Passing expectations alone are insufficient.
-  At 0.1.0, `roc check`/`build` exit 1 for errors and 2 for warnings only; a
+  `roc check`/`build` exit 1 for errors and 2 for warnings only; a
   build with only warnings still writes its binary, so an output file is not
   evidence of a clean build. Treat 2 as a failure unless the task says otherwise.
 - Build and exercise native or effectful behavior when it is part of the

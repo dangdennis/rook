@@ -245,8 +245,8 @@ valid_id = |text| !text.is_empty() and text.count_utf8_bytes() <= 256
 valid_name : Str -> Bool
 valid_name = |text| !text.is_empty() and text.count_utf8_bytes() <= 128
 
-at : I64 -> Instant
-at = |ms| Instant.from_unix_millis(ms)
+at_ms : I64 -> Instant
+at_ms = |ms| Instant.from_unix_millis(ms)
 
 expect JobPlan.backoff(JobPlan.default_policy, 1) == Duration.seconds(1)
 expect JobPlan.backoff(JobPlan.default_policy, 3) == Duration.seconds(4)
@@ -269,19 +269,19 @@ expect {
 expect {
 	job = { id: "a", trace: "t", stage: "fetch", input: "", attempt: 2, generation: 4 }
 	policy = JobPlan.Policy.new({ max_attempts: 2, backoff: Duration.millis(10), max_backoff: Duration.millis(100) }) ?? crash "valid policy"
-	retried = JobPlan.target({ ..job, attempt: 1 }, Retry("timeout"), at(100), policy)
-	gave_up = JobPlan.target(job, Retry("timeout"), at(100), policy)
-	retried == { state: Pending, stage: "fetch", available: at(110), waiting: Ready, attempt: 1, error: Some("timeout") } and gave_up.state == Failed and gave_up.error == Some("timeout")
+	retried = JobPlan.target({ ..job, attempt: 1 }, Retry("timeout"), at_ms(100), policy)
+	gave_up = JobPlan.target(job, Retry("timeout"), at_ms(100), policy)
+	retried == { state: Pending, stage: "fetch", available: at_ms(110), waiting: Ready, attempt: 1, error: Some("timeout") } and gave_up.state == Failed and gave_up.error == Some("timeout")
 }
 
-expect JobPlan.target({ id: "a", trace: "t", stage: "fetch", input: "", attempt: 2, generation: 4 }, Fail("gone"), at(5), JobPlan.default_policy) == { state: Failed, stage: "fetch", available: at(5), waiting: Ready, attempt: 2, error: Some("gone") }
-expect JobPlan.target({ id: "a", trace: "t", stage: "fetch", input: "", attempt: 3, generation: 4 }, WaitFor({ signal: "paid", then: "ship" }), at(5), JobPlan.default_policy) == { state: Pending, stage: "ship", available: at(5), waiting: For("paid"), attempt: 0, error: None }
+expect JobPlan.target({ id: "a", trace: "t", stage: "fetch", input: "", attempt: 2, generation: 4 }, Fail("gone"), at_ms(5), JobPlan.default_policy) == { state: Failed, stage: "fetch", available: at_ms(5), waiting: Ready, attempt: 2, error: Some("gone") }
+expect JobPlan.target({ id: "a", trace: "t", stage: "fetch", input: "", attempt: 3, generation: 4 }, WaitFor({ signal: "paid", then: "ship" }), at_ms(5), JobPlan.default_policy) == { state: Pending, stage: "ship", available: at_ms(5), waiting: For("paid"), attempt: 0, error: None }
 
 expect {
 	job = { id: "a", trace: "t", stage: "poll", input: "", attempt: 1, generation: 1 }
-	later = JobPlan.target(job, SleepFor("poll", Duration.minutes(5)), at(1_000), JobPlan.default_policy)
-	exact = JobPlan.target(job, SleepUntil("poll", at(301_000)), at(1_000), JobPlan.default_policy)
-	later.available == at(301_000) and later == exact
+	later = JobPlan.target(job, SleepFor("poll", Duration.minutes(5)), at_ms(1_000), JobPlan.default_policy)
+	exact = JobPlan.target(job, SleepUntil("poll", at_ms(301_000)), at_ms(1_000), JobPlan.default_policy)
+	later.available == at_ms(301_000) and later == exact
 }
 
 expect JobPlan.Signal.parse("") == Err(InvalidSignal) and JobPlan.Stage.parse("") == Err(InvalidStage)
@@ -300,7 +300,7 @@ expect {
 	[JobPlan.Stage.parse("fetch"), JobPlan.Stage.parse("ship"), JobPlan.Stage.parse("pack")].map(|s| s.map_ok(named)) == [Ok("first"), Ok("second"), Ok("other")]
 }
 
-expect JobPlan.target({ id: "a", trace: "t", stage: "fetch", input: "", attempt: 3, generation: 2 }, DeferUntil(at(90)), at(5), JobPlan.default_policy) == { state: Pending, stage: "fetch", available: at(90), waiting: Ready, attempt: 2, error: None }
+expect JobPlan.target({ id: "a", trace: "t", stage: "fetch", input: "", attempt: 3, generation: 2 }, DeferUntil(at_ms(90)), at_ms(5), JobPlan.default_policy) == { state: Pending, stage: "fetch", available: at_ms(90), waiting: Ready, attempt: 2, error: None }
 
 expect [Ready, For("paid")].all(|waiting| JobPlan.parse_wait_key(JobPlan.wait_key(waiting)) == Ok(waiting))
 expect JobPlan.parse_wait_key("paid") == Err(UnknownWait) and JobPlan.parse_wait_key("sig/") == Err(UnknownWait)

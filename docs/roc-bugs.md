@@ -5,7 +5,7 @@ Rook has met, with a small example where one helps, the workaround in this
 repository, and the test that shows the bug if the workaround goes. On
 2026-12-08 every item was checked against the nightly
 `nightly-2026-12-06-c26ff89`; the status column of the summary is from that
-check.
+check, unless it names another nightly.
 
 When a compiler release fixes an item, remove its workaround, run the test
 named for it, and delete the item here. Add new items as you meet them.
@@ -32,6 +32,7 @@ named for it, and delete the item here. Add new items as you meet them.
 | 18. Error messages that point at the wrong place | Not tested (no small repro) |
 | 19. `roc test` traps on rook-auth-postgres | Not tested (no small repro) |
 | 20. `boxy_lowering` segfault on a passed-on parameter record | Not tested (no small repro) |
+| 21. The fast compiler crashes on some apps | Fixed in nightly-2026-12-26 |
 
 ## Wrong code: the program builds, then misbehaves
 
@@ -124,13 +125,17 @@ body of `reserve!` in `PostgresAuth.throttle` is replaced by an error.
   rook/test-storage` runs it against PostgreSQL. The website keeps its
   expectations in modules that do not import its store.
 
-### 21. The fast compiler (`--opt=dev`) traps on some apps
+### 21. The fast compiler (`--opt=dev`) crashes on some apps
 
 `roc build --opt=dev` ends with SIGTRAP and prints nothing for `site/main.roc`,
 `site/tests.roc` and `tests/storage/main.roc`, which build with
-`--opt=speed`. `examples/hello/main.roc` crashed in `boxy_lowering` once and
-then built three times. The cause is unknown. `rook dev` uses this compiler and
-falls back to `[app].options` when it crashes.
+`--opt=speed`. With `--no-cache`, `examples/hello/main.roc` segfaults in
+`boxy_lowering` on about 4 builds in 10. Fixed in nightly-2026-12-26-fe36e5c:
+all four build there, `hello` 25 times out of 25, and the storage and site
+tests pass on those builds.
+
+- **Workaround.** `rook dev` uses this compiler and falls back to
+  `[app].options` when it crashes.
 
 ## Features that 0.1.0 does not have
 

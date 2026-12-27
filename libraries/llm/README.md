@@ -1,6 +1,6 @@
 # llm
 
-A multi-provider LLM client for Roc 0.1.0. It supports:
+A multi-provider LLM client for Roc. It supports:
 
 - Claude, through Anthropic's Messages API.
 - OpenAI Responses and Chat Completions, through separate adapters.

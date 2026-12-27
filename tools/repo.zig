@@ -53,12 +53,17 @@ pub fn absolute(self: Repo, name: []const u8) []const u8 {
     return std.fs.path.resolve(self.arena, &.{ cwd, name }) catch oom();
 }
 
+/// The version in .roc-version, such as `nightly-2026-12-26-fe36e5c`.
+pub fn rocVersion(self: Repo) []const u8 {
+    const version = self.readFile(self.path(&.{".roc-version"}), 1024) orelse fail("Missing .roc-version", .{});
+    return std.mem.trim(u8, version, " \n");
+}
+
 /// The pinned compiler, checked against .roc-version.
 pub fn compiler(self: Repo) []const u8 {
     const roc = self.path(&.{ ".tools", "roc", "roc" });
     Dir.accessAbsolute(self.io, roc, .{}) catch fail("Project compiler missing. Run: zig build setup", .{});
-    const version = self.readFile(self.path(&.{".roc-version"}), 1024) orelse fail("Missing .roc-version", .{});
-    const expected = std.fmt.allocPrint(self.arena, "Roc compiler version {s}", .{std.mem.trim(u8, version, " \n")}) catch oom();
+    const expected = std.fmt.allocPrint(self.arena, "Roc compiler version {s}", .{self.rocVersion()}) catch oom();
     const result = std.process.run(self.arena, self.io, .{ .argv = &.{ roc, "version" } }) catch |err| fail("Cannot run {s}: {t}", .{ roc, err });
     if (!std.mem.eql(u8, std.mem.trim(u8, result.stdout, " \n"), expected))
         fail("Compiler mismatch: {s}. Run: zig build setup", .{std.mem.trim(u8, result.stdout, " \n")});

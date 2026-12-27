@@ -1,5 +1,6 @@
 import rook.Attr
 import rook.Codec
+import rook.Duration
 import rook.Html
 import rook.Instant
 import rook.JsonValue
@@ -15,6 +16,7 @@ import rook.Text
 import rook.Uri
 import rook.Url
 import Logins
+import Throttle
 import Token
 
 ## Let people connect agents to their account. The app is the OAuth 2.1 authorization
@@ -29,6 +31,7 @@ import Token
 ##     endpoint: "/mcp",
 ##     scopes: [{ scope: "books:read", description: "See your books" }],
 ##     storage: SqliteAuth.oauth(db),
+##     throttle: SqliteAuth.throttle(db),
 ## })
 ##
 ## # The routes that agents use to connect, then the endpoint behind its guard:
@@ -40,19 +43,23 @@ import Token
 ## `consent!` reads the request, and `approve!` or `deny` answers it. An app with
 ## `Csrf.middleware` adds `OAuth.csrf_exempt` and its endpoint to the exempt paths,
 ## since agents send tokens and never cookies. The consent page stays protected.
-OAuth :: { issuer : Str, endpoint : Str, scopes : List(Offered), storage : Storage }.{
+OAuth :: { issuer : Str, endpoint : Str, scopes : List(Offered), storage : Storage, throttle : Throttle.Storage }.{
 
 	## A permission to offer, and what the consent page calls it.
 	Offered : { scope : Scope, description : Str }
 
-	Settings : { origin : Origin, endpoint : LocalUrl, scopes : List(Offered), storage : Storage }
+	Settings : { origin : Origin, endpoint : LocalUrl, scopes : List(Offered), storage : Storage, throttle : Throttle.Storage }
 
 	## `origin` is the app's public one. It must be `https`, except on this machine, so
 	## that tokens never cross a network in the clear.
+	##
+	## Anyone can register an agent, so `throttle` holds each `req.client_address()` to 60
+	## an hour. A request without an address is not limited: behind a proxy, set the edge's
+	## `proxy`.
 	new : Settings -> Try(OAuth, [InsecureOrigin])
-	new = |{ origin, endpoint, scopes, storage }|
+	new = |{ origin, endpoint, scopes, storage, throttle }|
 		if is_safe(origin) {
-			Ok(OAuth.{ issuer: origin.to_str(), endpoint: endpoint.to_str(), scopes, storage })
+			Ok(OAuth.{ issuer: origin.to_str(), endpoint: endpoint.to_str(), scopes, storage, throttle })
 		} else {
 			Err(InsecureOrigin)
 		}
@@ -66,7 +73,9 @@ OAuth :: { issuer : Str, endpoint : Str, scopes : List(Offered), storage : Stora
 	## transaction.
 	##
 	## - `add_client!`: delete expired codes and connections, then clients made by
-	##   `stale` that have none left, then add this one unless `capacity` are left.
+	##   `stale` that have none left. If `capacity` are left, delete the oldest that has
+	##   none, so that agents nobody connected cannot shut out a new one. Then add this
+	##   one, or give `Full` if every client is in use.
 	## - `add_code!`: delete expired codes, then add this one.
 	## - `redeem!`: end the connection that came from this code, if any, since a second
 	##   use means the code leaked. Then, if the code is unexpired and every other field
@@ -331,6 +340,9 @@ connection_seconds = 2_592_000
 client_capacity : I64
 client_capacity = 10_000
 
+registration_rule : Throttle.Rule
+registration_rule = { max_failures: 60, window: Duration.hours(1) }
+
 resource : OAuth -> Str
 resource = |server| server.issuer.concat(server.endpoint)
 
@@ -438,12 +450,13 @@ send_back = |server, consent, answer| {
 	Html.document_response(page).set_header("Referrer-Policy", "no-referrer").no_store()
 }
 
-Failure : [Rejected(Str), Unavailable]
+Failure : [Rejected(Str), TooMany(Duration), Unavailable]
 
 answered : Try(Res, Failure) -> Try(Res, Route.Errors(err))
 answered = |result| match result {
 	Ok(res) => Ok(res)
 	Err(Rejected(code)) => Ok(json(Object([("error", String(code))])).with_status(400))
+	Err(TooMany(wait)) => Ok(json(Object([("error", String("temporarily_unavailable"))])).with_status(429).retry_after(wait))
 	Err(Unavailable) => Err(Unavailable)
 }
 
@@ -470,8 +483,9 @@ register! = |server, req| {
 	}
 	given = Text.truncate(field("client_name").trim(), 100)
 	name = if (given.is_empty() or given.to_utf8().any(|byte| byte < ' ' or byte == 0x7F)) "An agent" else given
-	id = Token.new!()?.to_str()
 	now = clock(req)?
+	count_registration!(server, req)?
+	id = Token.new!()?.to_str()
 	add_client! = server.storage.add_client!
 	match add_client!({ client: { id, name, redirects }, now, stale: now - connection_seconds, capacity: client_capacity })? {
 		Full => Err(Rejected("temporarily_unavailable"))
@@ -487,6 +501,24 @@ register! = |server, req| {
 				]),
 			).with_status(201),
 		)
+	}
+}
+
+## Count one registration against the caller's address. The key is not
+## `Throttle.per_client`, which failed sign-ins use: neither may use up the other's limit.
+count_registration! : OAuth, Req => Try({}, Failure)
+count_registration! = |server, req| match req.client_address() {
+	Err(_) => Ok({})
+	Ok(address) => {
+		limits = Throttle.Limits.new(Throttle.per_account("oauth/register/${address.network()}", registration_rule), [])
+		at = req.time() ? |_| Unavailable
+		match Throttle.begin!(server.throttle, limits, at)? {
+			Blocked(wait) => Err(TooMany(wait))
+			Allowed(attempt) => {
+				Throttle.finish!(server.throttle, attempt, Charged)?
+				Ok({})
+			}
+		}
 	}
 }
 

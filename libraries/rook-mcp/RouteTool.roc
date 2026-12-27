@@ -254,28 +254,28 @@ from_caller = |built, caller| {
 	placed.with_nonce(caller.nonce())
 }
 
-parameter : Str, Str, Bool -> Route.Parameter
-parameter = |name, kind, required| { name, required, schema: JsonSchema.of({ type: kind }) }
+test_parameter : Str, Str, Bool -> Route.Parameter
+test_parameter = |name, kind, required| { name, required, schema: JsonSchema.of({ type: kind }) }
 
-info : Str, Str, List(Route.Parameter), List(Route.Parameter), List(Route.Content) -> Route.Info
-info = |method, path, params, query, body| { guarded: True, method, path, params, name: "test", body, query, responses: [] }
+test_info : Str, Str, List(Route.Parameter), List(Route.Parameter), List(Route.Content) -> Route.Info
+test_info = |method, path, params, query, body| { guarded: True, method, path, params, name: "test", body, query, responses: [] }
 
 move : MediaType -> Route.Info
-move = |media| info("POST", "/shelves/:shelf/*rest", [parameter("shelf", "string", True), parameter("rest", "string", True)], [parameter("dry", "boolean", False)], [Route.content(media, JsonSchema.record([("title", JsonSchema.string)]))])
+move = |media| test_info("POST", "/shelves/:shelf/*rest", [test_parameter("shelf", "string", True), test_parameter("rest", "string", True)], [test_parameter("dry", "boolean", False)], [Route.content(media, JsonSchema.record([("title", JsonSchema.string)]))])
 
 parsed : Str -> JsonValue
 parsed = |text| JsonValue.parse(text) ?? Null
 
-built : Route.Info, Str -> Try(Req, [BadArguments(Str)])
-built = |route, arguments| RouteTool.request(RouteTool.plan(route), Req.post("/mcp"), parsed(arguments))
+build_request : Route.Info, Str -> Try(Req, [BadArguments(Str)])
+build_request = |route, arguments| RouteTool.request(RouteTool.plan(route), Req.post("/mcp"), parsed(arguments))
 
 # Values cannot leave their place in the URL.
-expect match built(move("application/json"), "{\"shelf\":\"a/../b?c#d\",\"rest\":\"x y/z\",\"dry\":true,\"title\":\"&dry=no\"}") {
+expect match build_request(move("application/json"), "{\"shelf\":\"a/../b?c#d\",\"rest\":\"x y/z\",\"dry\":true,\"title\":\"&dry=no\"}") {
 	Ok(req) => req.target() == "/shelves/a%2F..%2Fb%3Fc%23d/x%20y/z?dry=true" and req.param("shelf") == Ok("a/../b?c#d") and req.text() == Ok("{\"title\":\"&dry=no\"}") and req.is_json()
 	Err(_) => False
 }
 
-expect match built(move("application/x-www-form-urlencoded"), "{\"shelf\":\"a\",\"rest\":\"b\",\"title\":\"x&shelf=c\"}") {
+expect match build_request(move("application/x-www-form-urlencoded"), "{\"shelf\":\"a\",\"rest\":\"b\",\"title\":\"x&shelf=c\"}") {
 	Ok(req) => req.form_list() == Ok([("title", "x&shelf=c")]) and req.query_str() == ""
 	Err(_) => False
 }
@@ -283,7 +283,7 @@ expect match built(move("application/x-www-form-urlencoded"), "{\"shelf\":\"a\",
 # The handler never sees the caller's token, cookie or other headers.
 expect {
 	caller = Req.post("/mcp").with_header("Authorization", "Bearer secret").with_header("Cookie", "session=x").with_header("X-Forwarded-For", "1.2.3.4").with_request_id("abc")
-	match RouteTool.request(RouteTool.plan(info("GET", "/books", [], [], [])), caller, Object([])) {
+	match RouteTool.request(RouteTool.plan(test_info("GET", "/books", [], [], [])), caller, Object([])) {
 		Ok(req) => req.headers().map(|header| header.name.with_ascii_lowercased()) == ["accept"] and req.request_id() == Ok("abc")
 		Err(_) => False
 	}
@@ -291,7 +291,7 @@ expect {
 
 expect
 	["[]", "{\"shelf\":\"a\"}", "{\"shelf\":{},\"rest\":\"b\"}", "{\"shelf\":\"a\",\"rest\":\"b\",\"other\":1}", "{\"shelf\":\"a\",\"rest\":\"b\",\"rest\":\"c\"}"]
-		.all(|arguments| built(move("application/json"), arguments).is_err())
+		.all(|arguments| build_request(move("application/json"), arguments).is_err())
 
 expect RouteTool.plan(move("application/json")).schema.to_str() == "{\"type\":\"object\",\"properties\":{\"shelf\":{\"type\":\"string\"},\"rest\":{\"type\":\"string\"},\"dry\":{\"type\":\"boolean\"},\"title\":{\"type\":\"string\"}},\"required\":[\"shelf\",\"rest\",\"title\"],\"additionalProperties\":false}"
 

@@ -344,7 +344,7 @@ request = |client, method, path, body| {
 		.with_timeout(TimeoutMilliseconds(client.timeout_ms))
 	match body {
 		NoBody => base.with_headers(headers)
-		Body(json) => base.with_headers(headers.append({ name: "content-type", value: "application/json" })).with_body(json.to_str().to_utf8())
+		Body(document) => base.with_headers(headers.append({ name: "content-type", value: "application/json" })).with_body(document.to_str().to_utf8())
 	}
 }
 

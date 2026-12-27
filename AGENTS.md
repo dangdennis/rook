@@ -41,7 +41,7 @@ Use `./scripts/roc` for the pinned compiler. Preserve existing uncommitted work;
 format only files changed for the task, with one blank line between
 definitions (see the skill's "Implement and verify").
 
-Roc 0.1.0 bugs met while building Rook are in
+Roc bugs met while building Rook are in
 [docs/roc-bugs.md](docs/roc-bugs.md), each with its workaround. The ones met
 most often:
 

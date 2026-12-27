@@ -5,7 +5,7 @@ app [Context, program] {
 	host: "../../libraries/rook-server/main.roc",
 	http: "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst",
 	pf: platform "https://github.com/dangdennis/rook/releases/download/rook-web-0.1-f469251/7rhu4DkuMb9V6ToFvQfHM9cpXhQQuXz9EKGkdC8qZGKo.tar.zst",
-	roc: "0.1.0",
+	roc: "nightly-2026-12-26-fe36e5c",
 	rook: "../../libraries/rook/main.roc",
 	sql: "../../libraries/rook-sql/main.roc",
 }
@@ -42,7 +42,7 @@ program = Serve.test_program({
 		path = "${Path.display(Env.temp_dir!())}/rook-store-${UnixTime.now!().nanos_since_epoch().to_str()}.sqlite"
 		db = SQLite.open!(path, Wal) ? |_| Exit(1)
 		writer = SQLite.open!(path, Wal) ? |_| Exit(1)
-		Migrate.apply!(db, [{ version: 1, statements: SqliteAuth.schema }, { version: 2, statements: SqliteAuth.oauth_schema }]) ? |_| Exit(1)
+		Migrate.apply!(db, [{ version: 1, statements: SqliteAuth.schema }, { version: 2, statements: SqliteAuth.oauth_schema }, { version: 3, statements: SqliteAuth.oauth_index }]) ? |_| Exit(1)
 		Ok({ db, writer })
 	},
 	tests: [
@@ -127,7 +127,7 @@ postgres! = |check!| {
 		}
 	}
 	db = Postgres.open(Duration.seconds(5)) ? |_| "invalid deadline"
-	db.migrate!([{ version: 1, statements: PostgresAuth.schema }, { version: 2, statements: PostgresAuth.oauth_schema }]) ? |e| Str.inspect(e)
+	db.migrate!([{ version: 1, statements: PostgresAuth.schema }, { version: 2, statements: PostgresAuth.oauth_schema }, { version: 3, statements: PostgresAuth.oauth_index }]) ? |e| Str.inspect(e)
 	check!(db)
 }
 
@@ -240,10 +240,12 @@ oauth! = |storage| {
 
 	register! = |id, now, capacity| add_client!({ client: { id, name: "Agent ${id}", redirects: ["https://agent.example/cb", "http://127.0.0.1:1/cb"] }, now, stale: now - 100, capacity }).map_err(down)
 	Testing.that(register!("one", 1_000, 2)? == Added and register!("two", 1_000, 2)? == Added, "an agent was not added")?
-	Testing.that(register!("three", 1_050, 2)? == Full, "more agents than the capacity")?
+	Testing.that(register!("three", 1_050, 2)? == Added and (client!("one") ? down) == None and (client!("two") ? down) != None, "a full app did not replace its oldest unused agent")?
+	Testing.that(register!("one", 1_060, 2)? == Added and (client!("two") ? down) == None and (client!("three") ? down) != None, "a full app did not replace its oldest unused agent again")?
+	Testing.that(register!("two", 1_060, 3)? == Added, "an agent was not added below the capacity")?
 	found = client!("one") ? down
 	Testing.that(found == Some({ id: "one", name: "Agent one", redirects: ["https://agent.example/cb", "http://127.0.0.1:1/cb"] }), "the agent changed: ${Str.inspect(found)}")?
-	Testing.that((client!("three") ? down) == None, "an unknown agent was found")?
+	Testing.that((client!("four") ? down) == None, "an unknown agent was found")?
 
 	code! = |code, owner| add_code!({ code, client: "one", owner, redirect: "https://agent.example/cb", challenge: "ch", resource: "https://app/mcp", scope: "books:read", now: 1_000, expires: 1_060 }).map_err(down)
 	good = |code| { code, client: "one", redirect: "https://agent.example/cb", challenge: "ch", resource: "https://app/mcp", now: 1_010, id: "id-${code}", access: "access-${code}", access_expires: 1_500, refresh: "refresh-${code}", expires: 2_000 }
@@ -295,8 +297,9 @@ oauth! = |storage| {
 	Testing.that((redeem!(good("c6")) ? down) == Refused, "a code outlived the end of all connections")?
 	Testing.that(owner_of!("access-c5", 1_100)? == "bob", "ending one account's connections reached another")?
 
-	Testing.that(register!("four", 1_100, 2)? == Added, "a stale agent kept its place")?
+	Testing.that(register!("four", 1_165, 2)? == Added, "a stale agent kept its place")?
 	Testing.that((client!("one") ? down) != None and (client!("two") ? down) == None, "the wrong agent was cleared")?
+	Testing.that(register!("six", 1_165, 1)? == Full and (client!("one") ? down) != None, "an agent in use lost its place")?
 	code!("c7", "alice")?
 	Testing.that(register!("five", 2_100, 1)? == Added and (client!("one") ? down) == None, "an expired code or connection kept its agent's place")
 }

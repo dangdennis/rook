@@ -18,6 +18,7 @@ auth = Auth.local({ storage: PostgresAuth.storage(db), owner: "reader", account,
 | `schema` | Both tables and the owner index. Add it to your migrations as one version. |
 | `oauth(db)` | An `OAuth.Storage` on tables named `rook_oauth_...`. |
 | `oauth_schema` | Those tables. Add them as a migration version of their own if people can connect agents. |
+| `oauth_index` | An index that keeps registering agents fast. Add it as the version after `oauth_schema`. |
 
 Each operation is one transaction with the deadline of the `Postgres` handle. Every value is a bound parameter of a `Statement`. `list!` returns at most 1000 logins of an account.
 

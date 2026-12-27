@@ -3,7 +3,7 @@ app [Context, program] {
 	authdb: "../../libraries/rook-auth-sqlite/main.roc",
 	mcp: "../../libraries/rook-mcp/main.roc",
 	pf: platform "https://github.com/dangdennis/rook/releases/download/rook-web-0.1-f469251/7rhu4DkuMb9V6ToFvQfHM9cpXhQQuXz9EKGkdC8qZGKo.tar.zst",
-	roc: "0.1.0",
+	roc: "nightly-2026-12-26-fe36e5c",
 	rook: "../../libraries/rook/main.roc",
 	serve: "../../libraries/rook-server/main.roc",
 	sql: "../../libraries/rook-sql/main.roc",
@@ -12,6 +12,7 @@ app [Context, program] {
 import pf.Env
 import pf.Path
 import pf.UnixTime
+import rook.ClientAddress
 import rook.Instant
 import rook.JsonValue
 import rook.KeyRing
@@ -45,6 +46,7 @@ program = Serve.test_program({
 		Testing.test("a bad link shows a page and never redirects", links!),
 		Testing.test("approval needs a login and the page's form token", approval!),
 		Testing.test("registration refuses unsafe addresses", registration!),
+		Testing.test("one address cannot register agents without end", registrations!),
 	],
 })
 
@@ -372,4 +374,21 @@ registration! = |client| {
 	Testing.status(secret, 400)?
 	plain = client.send!(Req.post("/oauth/register").with_text("{\"redirect_uris\":[\"${callback}\"]}").with_time(start))
 	Testing.status(plain, 400)
+}
+
+registrations! = |client| {
+	request! = |address, at| client.send!(
+		Req.post("/oauth/register").with_json({ client_name: "Agent", redirect_uris: [callback] }).with_client_address(address).with_time(at),
+	)
+	one = ClientAddress.parse("203.0.113.7") ? |_| "a bad address"
+	other = ClientAddress.parse("203.0.113.8") ? |_| "a bad address"
+	for _ in List.repeat({}, 60) {
+		Testing.status(request!(one, start), 201)?
+	}
+	refused = request!(one, start)
+	Testing.status(refused, 429)?
+	Testing.body(refused, "{\"error\":\"temporarily_unavailable\"}")?
+	Testing.that(refused.header("Retry-After").is_ok(), "no Retry-After")?
+	Testing.status(request!(other, start), 201)?
+	Testing.status(request!(one, after(3_600)), 201)
 }

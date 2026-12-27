@@ -1,6 +1,6 @@
 //! `rook dev`: rebuild the app when a watched file changes and restart it.
 //! The running server keeps serving while a build runs and after one fails.
-//! Each build runs in a child process, as `rocky rook build` would.
+//! Each build runs in a child process, as `rocky rook build --dev` would.
 const std = @import("std");
 const Io = std.Io;
 const Repo = @import("repo.zig");
@@ -39,7 +39,7 @@ pub fn run(repo: Repo, project: Project) noreturn {
             if (build(repo, project)) {
                 if (server) |s| s.stop(repo);
                 server = Server.start(repo, project, &environ);
-                if (server) |s| say(repo, "Started {s} (pid {d})\n", .{ project.target, s.pid });
+                if (server) |s| say(repo, "Started {s} (pid {d})\n", .{ project.dev_target, s.pid });
             } else std.debug.print("Build failed. Waiting for edits.\n", .{});
         }
         if (server) |s| if (s.exited.load(.acquire)) {
@@ -54,13 +54,13 @@ pub fn run(repo: Repo, project: Project) noreturn {
     std.process.exit(if (signal == @backingInt(std.posix.SIG.INT)) 130 else 0);
 }
 
-/// Build in a child `rocky rook build`, so that any failure, of the compiler
+/// Build in a child `rocky rook build --dev`, so that any failure, of the compiler
 /// or of resolving packages, leaves this loop and its server running.
 fn build(repo: Repo, project: Project) bool {
     const program = std.process.executablePathAlloc(repo.io, repo.arena) catch |err| fail("Cannot find this program: {t}", .{err});
     var child = std.process.spawn(repo.io, .{
         .exe = .{ .explicit = .{ .dir = Io.Dir.cwd(), .path = program } },
-        .argv = &.{ "rocky", "rook", "build" },
+        .argv = &.{ "rocky", "rook", "build", "--dev" },
         .cwd = .{ .path = project.root },
         .environ_map = repo.environ,
         .stdout = .ignore,
@@ -83,11 +83,11 @@ const Server = struct {
 
     fn start(repo: Repo, project: Project, environ: *const std.process.Environ.Map) ?*Server {
         const child = std.process.spawn(repo.io, .{
-            .argv = &.{project.target},
+            .argv = &.{project.dev_target},
             .cwd = .{ .path = project.root },
             .environ_map = environ,
         }) catch |err| {
-            std.debug.print("Cannot start {s}: {t}. Waiting for edits.\n", .{ project.target, err });
+            std.debug.print("Cannot start {s}: {t}. Waiting for edits.\n", .{ project.dev_target, err });
             return null;
         };
         // Each server lives for one build; the arena keeps it until rook exits.

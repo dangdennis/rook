@@ -15,7 +15,8 @@ if [ ! -f "$source" ]; then
 fi
 if [ ! -x "$joy" ]; then
 	mkdir -p "$(dirname "$joy")"
-	"$root/scripts/roc" build --opt=dev "$source" --output="$joy.$$"
+	# Exit status 2 means warnings, which Joy's own packages have.
+	"$root/scripts/roc" build --opt=dev "$source" --output="$joy.$$" || [ $? -eq 2 ]
 	mv "$joy.$$" "$joy"
 fi
 

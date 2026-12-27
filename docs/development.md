@@ -70,20 +70,20 @@ Use `./scripts/roc` for other compiler commands, such as `repl`, `deps`, and
 
 ## Compiler and dependency pins
 
-The toolchain uses the Zig-based Roc compiler, pinned to `0.1.0`, matching
-the compiler pin of Rook's web platform.
+The toolchain uses the Zig-based Roc compiler, pinned to the nightly
+`nightly-2026-12-26-fe36e5c`.
 
-`zig build setup` installs an official release into ignored `.tools/roc/` and verifies
+`zig build setup` installs an official build into ignored `.tools/roc/` and verifies
 its SHA-256 against `toolchain.json`. `.roc-version` and the app manifests
 record the same version. The wrapper checks the installed version before use
 and keeps compiler caches under ignored `.cache/`.
 
 Platform/package release URLs include their content hashes:
 
-- [basic-cli 0.28.1](https://github.com/roc-lang/basic-cli/releases/tag/0.28.1)
+- [basic-cli 0.29.0](https://github.com/roc-lang/basic-cli/releases/tag/0.29.0)
 - Rook's [web platform](../platforms/web/README.md), vendored in `platforms/web/dist/`
 - [http 1.0.0](https://github.com/roc-lang/http/releases/tag/1.0.0)
-- [Compiler release](https://github.com/roc-lang/roc/releases/tag/0.1.0)
+- [Compiler nightly](https://github.com/roc-lang/nightlies/releases/tag/nightly-2026-12-26-fe36e5c)
 
 `zig build setup` downloads the platform bundles and their transitive
 dependencies with curl (which, unlike the compiler, honors `HTTPS_PROXY`), and

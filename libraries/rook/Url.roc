@@ -171,11 +171,11 @@ slashes = |link|
 		Err(_) => link.replace_each("\\", "/")
 	}
 
-page : Str -> Url
-page = |text| Url.parse(text) ?? crash "Url tests: the page URL is valid"
+test_page : Str -> Url
+test_page = |text| Url.parse(text) ?? crash "Url tests: the page URL is valid"
 
 resolved : Str, Str -> Try(Str, [NotHttp, Invalid])
-resolved = |base, link| Url.resolve(page(base), link).map_ok(|url| url.to_str())
+resolved = |base, link| Url.resolve(test_page(base), link).map_ok(|url| url.to_str())
 
 expect resolved("https://example.com", "/a") == Ok("https://example.com/a")
 expect resolved("https://example.com", "//cdn.example.com/a") == Ok("https://cdn.example.com/a")
@@ -221,7 +221,7 @@ expect Url.from_quote("example.com") == Err(BadQuotedBytes(quote_rule))
 expect Url.parse("HTTPS://EXAMPLE.COM:443/a/./b/../c") == Url.parse("https://example.com/a/c")
 
 expect {
-	good = page("https://good.example/").origin()
+	good = test_page("https://good.example/").origin()
 	others = [
 		"https://good.example.evil.test/",
 		"https://good.example@evil.test/",

@@ -38,7 +38,7 @@ source =
 	\\    pf: platform "__PLATFORM__",
 	\\    rook: "vendor/rook/main.roc",
 	\\    sql: "vendor/rook-sql/main.roc",
-	\\    roc: "0.1.0",
+	\\    roc: "nightly-2026-12-26-fe36e5c",
 	\\}
 	\\
 	\\import http.Response

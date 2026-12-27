@@ -21,8 +21,8 @@ const http: Package = .{
     .sha256 = "e9efaa950e72f6f76cdf6eaf00424572fa69b04ba612732357ac0453678f02b4",
 };
 const basic_cli: Package = .{
-    .url = "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-    .sha256 = "aabb4b24baca04f86607b644be9f4ec8ff373de131b9aea909e2ec722e908356",
+    .url = "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
+    .sha256 = "56fe75a1fa52bc45427231ccf098ee877483db6b31c77101482f6d67797d55aa",
 };
 
 /// platforms/web/package.json: the Rook web platform release apps pin.

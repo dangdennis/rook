@@ -21,6 +21,9 @@ target: []const u8,
 queries: []const u8,
 /// Roc optimization flags only.
 options: []const []const u8,
+/// The same for `rook dev`, whose build goes to `dev_target`.
+dev_options: []const []const u8,
+dev_target: []const u8,
 hooks: std.EnumSet(Hook),
 /// Paths relative to `root` that `rook dev` watches.
 watch: []const []const u8,
@@ -47,6 +50,8 @@ pub fn load(repo: Repo, root: []const u8) Project {
         .target = at(repo, root, s.output),
         .queries = at(repo, root, s.queries),
         .options = s.options,
+        .dev_options = s.dev_options,
+        .dev_target = at(repo, root, dev_output),
         .hooks = s.hooks,
         .watch = s.watch,
         .port = s.port,
@@ -62,6 +67,10 @@ fn isFile(repo: Repo, name: []const u8) bool {
     return stat.kind == .file;
 }
 
+/// Apart from `Settings.output`, so that a deployment never picks up a build made for speed
+/// of compiling.
+const dev_output = ".rook/dev";
+
 /// What rook.toml says, with defaults for what it leaves out. Paths are
 /// relative to the app's directory.
 pub const Settings = struct {
@@ -69,6 +78,7 @@ pub const Settings = struct {
     output: []const u8 = ".rook/server",
     queries: []const u8 = "queries",
     options: []const []const u8 = &.{"--opt=speed"},
+    dev_options: []const []const u8 = &.{"--opt=dev"},
     hooks: std.EnumSet(Hook) = .initOne(.routes),
     watch: []const []const u8 = &.{"."},
     port: ?u16 = null,
@@ -95,13 +105,13 @@ fn setting(c: *toml.Context, s: *Settings, table: []const u8, e: toml.Entry) tom
     } else if (is(key, "app.output")) {
         s.output = try path(c, e, key);
     } else if (is(key, "app.options")) {
-        s.options = try strings(c, e, key);
-        for (s.options) |option| if (!std.mem.startsWith(u8, option, "--opt="))
-            return refuse(c, e.line, "app.options must contain only Roc optimization flags (--opt=...)", .{});
+        s.options = try optimization(c, e, key);
     } else if (is(key, "app.inspect")) {
         s.hooks = .empty;
         for (try strings(c, e, key)) |name| s.hooks.insert(std.meta.stringToEnum(Hook, name) orelse
             return refuse(c, e.line, "app.inspect takes routes, doctor and migrate, not {s}", .{name}));
+    } else if (is(key, "development.options")) {
+        s.dev_options = try optimization(c, e, key);
     } else if (is(key, "development.watch")) {
         s.watch = try strings(c, e, key);
     } else if (is(key, "database.queries")) {
@@ -143,9 +153,21 @@ fn strings(c: *toml.Context, e: toml.Entry, key: []const u8) toml.Problem![]cons
     return e.value.strings;
 }
 
+fn optimization(c: *toml.Context, e: toml.Entry, key: []const u8) toml.Problem![]const []const u8 {
+    const options = try strings(c, e, key);
+    for (options) |option| if (!std.mem.startsWith(u8, option, "--opt="))
+        return refuse(c, e.line, "{s} must contain only Roc optimization flags (--opt=...)", .{key});
+    return options;
+}
+
 /// Build the app into `target`, or exit.
 pub fn build(self: Project, repo: Repo) void {
     self.tryBuild(repo) catch fail("Cannot build {s}", .{self.entry});
+}
+
+/// Build the app into `dev_target`, or exit.
+pub fn buildForDevelopment(self: Project, repo: Repo) void {
+    roc.build(repo, self.entry, self.dev_target, self.dev_options);
 }
 
 pub fn tryBuild(self: Project, repo: Repo) error{BuildFailed}!void {
@@ -214,8 +236,12 @@ test "defaults and the settings of a rook.toml" {
         \\[server]
         \\port_env = "PORT"
         \\port = 3000
+        \\[development]
+        \\options = ["--opt=speed"]
     );
     try std.testing.expectEqual(0, custom.options.len);
+    try std.testing.expectEqualStrings("--opt=dev", defaults.dev_options[0]);
+    try std.testing.expectEqualStrings("--opt=speed", custom.dev_options[0]);
     try std.testing.expect(custom.hooks.contains(.migrate));
     try std.testing.expectEqual(3000, custom.port);
     try std.testing.expectEqualStrings("PORT", custom.port_env);
@@ -228,6 +254,7 @@ test "invalid settings are refused" {
         .{ "[app]\ninspect = \"migrate\"", "app.inspect" },
         .{ "[app]\ninspect = [\"deploy\"]", "app.inspect" },
         .{ "[app]\noptions = [\"--emit=llvm\"]", "app.options" },
+        .{ "[development]\noptions = [\"--target=x64musl\"]", "development.options" },
         .{ "[server]\nport = 0", "server.port" },
         .{ "[server]\nport = \"80\"", "server.port" },
         .{ "[server]\nport_env = \"A=B\"", "server.port_env" },

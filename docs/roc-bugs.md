@@ -124,6 +124,14 @@ body of `reserve!` in `PostgresAuth.throttle` is replaced by an error.
   rook/test-storage` runs it against PostgreSQL. The website keeps its
   expectations in modules that do not import its store.
 
+### 21. The fast compiler (`--opt=dev`) traps on some apps
+
+`roc build --opt=dev` ends with SIGTRAP and prints nothing for `site/main.roc`,
+`site/tests.roc` and `tests/storage/main.roc`, which build with
+`--opt=speed`. `examples/hello/main.roc` crashed in `boxy_lowering` once and
+then built three times. The cause is unknown. `rook dev` uses this compiler and
+falls back to `[app].options` when it crashes.
+
 ## Features that 0.1.0 does not have
 
 6. **A record builder with one field** is "not yet implemented":

@@ -27,7 +27,8 @@ const usage =
     \\           [--layout feature|context] [--scope owner]
     \\                              Add a database-backed feature to the app
     \\  check | test                Run the compiler's checks or the app's expectations
-    \\  build                       Build the app and print where it went
+    \\  build [--dev]               Build the app and print where it went; --dev compiles in
+    \\                              seconds, into a slower program
     \\  dev                         Serve the app, rebuilding and restarting on edits
     \\  doctor [--production]       Check the compiler and the app, or its production settings
     \\  routes [--public]           Print the app's routes
@@ -85,10 +86,11 @@ pub fn run(repo: Repo, invoked: []const u8, args: []const []const u8) !void {
     // App commands.
     if ((is(command, "check") or is(command, "test")) and rest.len == 0)
         roc.run(repo, command, app(repo).entry, &.{"--no-cache"});
-    if (is(command, "build") and rest.len == 0) {
-        const built = app(repo);
-        built.build(repo);
-        repo.out(std.fmt.allocPrint(repo.arena, "{s}\n", .{built.target}) catch oom());
+    if (is(command, "build") and (rest.len == 0 or (rest.len == 1 and is(rest[0], "--dev")))) {
+        const project = app(repo);
+        const dev_build = rest.len == 1;
+        if (dev_build) project.buildForDevelopment(repo) else project.build(repo);
+        repo.out(std.fmt.allocPrint(repo.arena, "{s}\n", .{if (dev_build) project.dev_target else project.target}) catch oom());
         return;
     }
     if (is(command, "dev") and rest.len == 0) dev.run(repo, app(repo));

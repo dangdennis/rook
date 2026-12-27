@@ -37,19 +37,31 @@ grep -q '"../vendor/rook/libraries/rook/main.roc"' shop/main.roc
 "$rook" build shop/main.roc "$work/plain"
 [ -x "$work/plain" ]
 "$rook" -C shop routes | grep /orders
-binary=$("$rook" -C shop build)
 port=$((20000 + $$ % 20000))
-(cd shop && ROOK_PORT=$port exec "$binary") &
-server=$!
-tries=0
-until page=$(curl --fail --silent "http://127.0.0.1:$port/hello/kit"); do
-	tries=$((tries + 1))
-	if [ "$tries" -ge 50 ]; then
-		echo "The app did not answer on port $port" >&2
-		exit 1
-	fi
-	sleep 0.2
-done
-[ "$page" = "Hello, kit!" ]
-curl --fail --silent "http://127.0.0.1:$port/orders" >/dev/null
+
+# Serve the shop from a built binary and read two of its pages.
+serves() {
+	(cd shop && ROOK_PORT=$port exec "$1") &
+	server=$!
+	tries=0
+	until page=$(curl --fail --silent "http://127.0.0.1:$port/hello/kit"); do
+		tries=$((tries + 1))
+		if [ "$tries" -ge 50 ]; then
+			echo "$1 did not answer on port $port" >&2
+			exit 1
+		fi
+		sleep 0.2
+	done
+	[ "$page" = "Hello, kit!" ]
+	curl --fail --silent "http://127.0.0.1:$port/orders" >/dev/null
+	kill "$server"
+	wait "$server" || true
+	server=
+}
+
+released=$("$rook" -C shop build)
+quick=$("$rook" -C shop build --dev)
+[ "$released" != "$quick" ]
+serves "$released"
+serves "$quick"
 echo "An app outside the repository runs on $(basename "$archive")"

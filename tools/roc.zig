@@ -53,8 +53,11 @@ pub fn build(repo: Repo, source: []const u8, output: []const u8, options: []cons
     tryBuild(repo, source, output, options) catch fail("Cannot build {s}", .{source});
 }
 
+/// `CompilerCrashed` is the compiler's own bug: other options may still build the app.
+pub const Failure = error{ BuildFailed, CompilerCrashed };
+
 /// `build`, reporting a compiler failure instead of exiting.
-pub fn tryBuild(repo: Repo, source: []const u8, output: []const u8, options: []const []const u8) error{BuildFailed}!void {
+pub fn tryBuild(repo: Repo, source: []const u8, output: []const u8, options: []const []const u8) Failure!void {
     const app = repo.absolute(source);
     const binary = repo.absolute(output);
     const parent = std.fs.path.dirname(binary) orelse fail("Bad output path {s}", .{output});
@@ -76,7 +79,11 @@ pub fn tryBuild(repo: Repo, source: []const u8, output: []const u8, options: []c
     args.appendSlice(repo.arena, deps.args) catch oom();
     args.appendSlice(repo.arena, options) catch oom();
     // The compiler's report goes to stderr, keeping stdout for what the caller prints.
-    if (!repo.succeeds(args.items, null, .{ .file = std.Io.File.stderr() })) return error.BuildFailed;
+    switch (repo.wait(args.items, null, .{ .file = std.Io.File.stderr() })) {
+        // The compiler's segfault handler exits with 128 + SIGSEGV, as a shell reports a signal.
+        .exited => |code| if (code != 0) return if (code > 128) error.CompilerCrashed else error.BuildFailed,
+        else => return error.CompilerCrashed,
+    }
     std.Io.Dir.renameAbsolute(result, binary, repo.io) catch |err| fail("Cannot move {s} into place: {t}", .{ binary, err });
     const new_stamp = std.fs.path.join(repo.arena, &.{ scratch.path, "key" }) catch oom();
     std.Io.Dir.cwd().writeFile(repo.io, .{ .sub_path = new_stamp, .data = &key }) catch |err| fail("Cannot write {s}: {t}", .{ stamp, err });

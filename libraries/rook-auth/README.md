@@ -167,6 +167,7 @@ agents = OAuth.new({
     endpoint: "/mcp",
     scopes: [{ scope: "books:read", description: "See your books" }],
     storage: SqliteAuth.oauth(db),
+    throttle: SqliteAuth.throttle(db),
 })?
 
 Layer.public(OAuth.routes(|state| state.agents))
@@ -183,7 +184,7 @@ Layer.public(OAuth.routes(|state| state.agents))
 | `connections!`, `disconnect!`, `disconnect_all!` | An account's agents, and ending one or all. |
 | `csrf_exempt` | The paths that agents post to. Add your endpoint to them. |
 
-Clients are public and must use PKCE with S256. A redirect address is `https`, or `http` on this machine, and must match a registered one exactly. A code lasts 60 seconds, an access token an hour and a connection 30 days. A code or refresh token that is used twice ends its connection. Registration is open to anyone, as the protocol needs, and holds 10,000 agents; one that nobody connected for 30 days makes room. Put a rate limit on `/oauth/register` if yours is a public site.
+Clients are public and must use PKCE with S256. A redirect address is `https`, or `http` on this machine, and must match a registered one exactly. A code lasts 60 seconds, an access token an hour and a connection 30 days. A code or refresh token that is used twice ends its connection. Registration is open to anyone, as the protocol needs. `throttle` lets each client address register 60 agents an hour, so set the edge's `proxy` behind a proxy: a request without an address is not limited. The app keeps 10,000 agents. One that nobody connected goes after 30 days, or sooner, oldest first, when the app is full.
 
 Not supported: client ID metadata documents, client secrets, and redirect addresses with an app's own scheme (`cursor://`).
 

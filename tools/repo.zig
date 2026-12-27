@@ -108,7 +108,8 @@ pub fn succeeds(self: Repo, argv: []const []const u8, cwd: ?[]const u8, stdout: 
     return term == .exited and term.exited == 0;
 }
 
-fn wait(self: Repo, argv: []const []const u8, cwd: ?[]const u8, stdout: std.process.SpawnOptions.StdIo) std.process.Child.Term {
+/// Run a child and return how it ended.
+pub fn wait(self: Repo, argv: []const []const u8, cwd: ?[]const u8, stdout: std.process.SpawnOptions.StdIo) std.process.Child.Term {
     var child = std.process.spawn(self.io, .{
         .argv = argv,
         .cwd = if (cwd) |dir| .{ .path = dir } else .inherit,

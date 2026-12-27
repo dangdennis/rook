@@ -23,6 +23,13 @@ In an app's own repository, use the `rook` from a release instead: see [Use it i
 
 `rook dev` checks the directories in `[development].watch` every half second for changes to Roc, SQL, CSS, JS, HTML and SVG files. The default is the app directory. The running process keeps serving during compilation and after a failed build. A successful build replaces the process, so in-memory state resets. If startup fails, fix the error and save again.
 
+`rook dev` builds with Roc's fast compiler, which takes seconds at most, into `.rook/dev`. The program it makes is slower than the one from `rook build`, so measure and deploy the latter. Roc 0.1.0's fast compiler crashes on some apps. `rook dev` then says so and builds with `[app].options` instead, which takes longer. The two compilers can differ, so run your tests on an optimized build too before a release. To develop on an optimized build, set `[development].options`:
+
+```toml
+[development]
+options = ["--opt=speed"]
+```
+
 ### Inspect an app
 
 - `rook routes` reads the compiled route registry. `--public` filters out routes with unconditional guards. A handler can still check credentials.

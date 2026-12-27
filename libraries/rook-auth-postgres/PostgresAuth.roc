@@ -7,7 +7,7 @@ import sql.Statement
 
 ## rook-auth's storage in PostgreSQL, in the tables `rook_sessions` and `rook_throttle`.
 ## Add `schema` to your migrations as one version, and `oauth_schema` as another if
-## people can connect agents.
+## people can connect agents, with `oauth_index` after it.
 PostgresAuth :: [].{
 
 	## Applied migrations are compared with these texts byte for byte, so never reformat
@@ -32,6 +32,11 @@ PostgresAuth :: [].{
 		"CREATE INDEX rook_oauth_connection_client ON rook_oauth_connections(client)",
 		"CREATE TABLE rook_oauth_replaced (refresh TEXT PRIMARY KEY, connection TEXT NOT NULL, expires BIGINT NOT NULL)",
 	]
+
+	## Keeps registering an agent fast when many have. Add it as a version after
+	## `oauth_schema`.
+	oauth_index : List(Str)
+	oauth_index = ["CREATE INDEX rook_oauth_client_created ON rook_oauth_clients(created)"]
 
 	storage : Postgres -> Auth.Storage
 	storage = |db| { logins: PostgresAuth.logins(db), throttle: PostgresAuth.throttle(db) }
@@ -105,6 +110,13 @@ PostgresAuth :: [].{
 				\\DELETE FROM rook_oauth_clients k WHERE k.created <= ${oldest}::bigint
 				\\ AND NOT EXISTS (SELECT 1 FROM rook_oauth_codes c WHERE c.client = k.id)
 				\\ AND NOT EXISTS (SELECT 1 FROM rook_oauth_connections c WHERE c.client = k.id)
+			room : Statement
+			room =
+				\\DELETE FROM rook_oauth_clients WHERE (SELECT COUNT(*) FROM rook_oauth_clients) >= ${most}::bigint
+				\\ AND id = (SELECT k.id FROM rook_oauth_clients k
+				\\  WHERE NOT EXISTS (SELECT 1 FROM rook_oauth_codes c WHERE c.client = k.id)
+				\\   AND NOT EXISTS (SELECT 1 FROM rook_oauth_connections c WHERE c.client = k.id)
+				\\  ORDER BY k.created, k.id LIMIT 1)
 			added : Statement
 			added =
 				\\INSERT INTO rook_oauth_clients(id, name, redirects, created)
@@ -117,6 +129,7 @@ PostgresAuth :: [].{
 				"DELETE FROM rook_oauth_codes WHERE expires <= ${at}::bigint",
 				"DELETE FROM rook_oauth_connections WHERE expires <= ${at}::bigint",
 				cleared,
+				room,
 				added,
 			]) ? |_| Unavailable
 			Ok(if (rows.is_empty()) Full else Added)

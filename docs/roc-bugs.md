@@ -1,11 +1,11 @@
-# Roc 0.1.0 bugs and limits
+# Roc bugs and limits
 
-Rook pins Roc 0.1.0. This page lists the compiler bugs and limits that work on
+Rook pins Roc `nightly-2026-12-26-fe36e5c`. This page lists the compiler bugs and limits that work on
 Rook has met, with a small example where one helps, the workaround in this
 repository, and the test that shows the bug if the workaround goes. On
 2026-12-08 every item was checked against the nightly
 `nightly-2026-12-06-c26ff89`; the status column of the summary is from that
-check, unless it names another nightly.
+check, except item 21.
 
 When a compiler release fixes an item, remove its workaround, run the test
 named for it, and delete the item here. Add new items as you meet them.
@@ -32,7 +32,7 @@ named for it, and delete the item here. Add new items as you meet them.
 | 18. Error messages that point at the wrong place | Not tested (no small repro) |
 | 19. `roc test` traps on rook-auth-postgres | Not tested (no small repro) |
 | 20. `boxy_lowering` segfault on a passed-on parameter record | Not tested (no small repro) |
-| 21. The fast compiler crashes on some apps | Fixed in nightly-2026-12-26 |
+| 21. `roc check --no-cache` traps on `.params` routes | Present on nightly-2026-12-26 |
 
 ## Wrong code: the program builds, then misbehaves
 
@@ -125,19 +125,17 @@ body of `reserve!` in `PostgresAuth.throttle` is replaced by an error.
   rook/test-storage` runs it against PostgreSQL. The website keeps its
   expectations in modules that do not import its store.
 
-### 21. The fast compiler (`--opt=dev`) crashes on some apps
+### 21. `roc check --no-cache` traps on `.params` routes
 
-`roc build --opt=dev` ends with SIGTRAP and prints nothing for `site/main.roc`,
-`site/tests.roc` and `tests/storage/main.roc`, which build with
-`--opt=speed`. With `--no-cache`, `examples/hello/main.roc` segfaults in
-`boxy_lowering` on about 4 builds in 10. Fixed in nightly-2026-12-26-fe36e5c:
-all four build there, `hello` 25 times out of 25, and the storage and site
-tests pass on those builds.
+An app with `Route.get("/h/:name").params({ name: Schema.text(...) })` stops
+`roc check --no-cache` with SIGTRAP and no message. The nightly's `-safe` build
+says `Boxy lowering invariant violated: asked for the committed layout of an open
+type`. `roc check` without the flag passes, even with an empty cache, and so do
+`roc build` and `roc test`. Nightlies before 2026-12-20 do not have it.
 
-- **Workaround.** `rook dev` uses this compiler and falls back to
-  `[app].options` when it crashes.
+- **Workaround.** Rook's tools and tests leave the flag out of `roc check`.
 
-## Features that 0.1.0 does not have
+## Features that Roc does not have
 
 6. **A record builder with one field** is "not yet implemented":
    `{ q: F.text("q") }.F`. Give the builder type a `map` and use that.

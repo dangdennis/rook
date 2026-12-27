@@ -16,7 +16,7 @@
 //! at STAGE, keeping its build caches so Cargo rebuilds only what changed.
 //!
 //! `rocky web-package STAGE OUTPUT` builds the stage's host for every shipped
-//! target (host.zig's `shipped`) and bundles them with Roc 0.1.0 into OUTPUT, with the Cargo.lock, build.json provenance and SHA256SUMS
+//! target (host.zig's `shipped`) and bundles them with the pinned Roc into OUTPUT, with the Cargo.lock, build.json provenance and SHA256SUMS
 //! the publish workflow checks. `rocky web-package-verify BUNDLE` builds and
 //! runs platforms/web/package/consumer.roc against the bundled archive.
 //!
@@ -313,7 +313,7 @@ pub fn prepare(repo: Repo, args: []const []const u8) void {
     std.debug.print(
         \\Staged Rook at {s}
         \\Run zig build rook/test there, then zig build rook/test-postgres and zig build rook/test-dbos.
-        \\Those steps build Rook with the stable Roc 0.1.0 (zig build setup), not the upstream glue nightly.
+        \\Those steps build Rook with the Roc in .roc-version (zig build setup), not the nightly that makes the glue.
         \\
     , .{stage});
 }
@@ -398,8 +398,6 @@ pub fn package(repo: Repo, stage_arg: []const u8, output_arg: []const u8) void {
     const output = repo.absolute(output_arg);
     usePinnedRust(repo);
     const roc = repo.compiler();
-    if (!std.mem.eql(u8, capture(repo, &.{ roc, "version" }, null), "Roc compiler version 0.1.0"))
-        fail("use the Roc 0.1.0 toolchain to create the bundle", .{});
     const platform = join(repo, upstream, "platform");
     if (!repo.exists(join(repo, platform, "Pg.roc")) or !repo.exists(join(repo, platform, "Password.roc")) or repo.exists(join(repo, platform, "Dbos.roc")))
         fail("expected the native PostgreSQL and password effects in a platform staged without --dbos", .{});
@@ -417,7 +415,7 @@ pub fn package(repo: Repo, stage_arg: []const u8, output_arg: []const u8) void {
     _ = lines.next();
     const provenance: Provenance = .{
         .targets = &shipped_names,
-        .roc = "0.1.0",
+        .roc = repo.rocVersion(),
         .rustc = capture(repo, &.{ repo.onPath("rustc"), "--version" }, upstream),
         .rocky_commit = capture(repo, &.{ "git", "rev-parse", "HEAD" }, stage),
         .upstream_commit = lines.next() orelse fail("Bad upstream.lock in the stage", .{}),
@@ -537,7 +535,8 @@ pub fn workflows(repo: Repo, app_arg: []const u8, output_arg: []const u8) void {
     };
     const compiler = repo.environ.get("ROC") orelse repo.compiler();
     const version = capture(repo, &.{ compiler, "version" }, null);
-    if (!std.mem.eql(u8, version, "Roc compiler version 0.1.0")) fail("expected Roc 0.1.0, found {s}", .{version});
+    const expected = std.fmt.allocPrint(repo.arena, "Roc compiler version {s}", .{repo.rocVersion()}) catch oom();
+    if (!std.mem.eql(u8, version, expected)) fail("expected {s}, found {s}", .{ expected, version });
     std.Io.Dir.cwd().createDirPath(repo.io, output) catch |err| fail("Cannot create {s}: {t}", .{ output, err });
     const scratch = Repo.Scratch.create(repo, output);
     defer scratch.remove(repo);
@@ -746,12 +745,12 @@ test provenanceJson {
         \\    "x64musl",
         \\    "arm64mac"
         \\  ],
-        \\  "roc": "0.1.0",
+        \\  "roc": "nightly-2026-12-26-fe36e5c",
         \\  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
         \\  "rocky_commit": "abc",
         \\  "upstream_commit": "def",
         \\  "github_run_id": null
         \\}
         \\
-    , provenanceJson(arena_state.allocator(), .{ .targets = &shipped_names, .roc = "0.1.0", .rustc = "rustc 1.97.1 (8bab26f4f 2026-07-14)", .rocky_commit = "abc", .upstream_commit = "def", .github_run_id = null }));
+    , provenanceJson(arena_state.allocator(), .{ .targets = &shipped_names, .roc = "nightly-2026-12-26-fe36e5c", .rustc = "rustc 1.97.1 (8bab26f4f 2026-07-14)", .rocky_commit = "abc", .upstream_commit = "def", .github_run_id = null }));
 }

@@ -85,7 +85,7 @@ generated! = |rocky, dir| {
 	Tool.scratch!(|tmp| exercise!(binary, [("ROOK_BACKEND", "sqlite"), ("ROOK_DB", "${tmp}/app.sqlite")]))?
 	exercise!(binary, [("ROOK_BACKEND", "postgres")])?
 	Tool.write!(main, "${before}\nwrong : Invoices.Id -> Str\nwrong = |id| Orders.show.href(id)\n")?
-	check = Tool.run!(rocky, ["roc", "check", main, "--no-cache"], "")?
+	check = Tool.run!(rocky, ["roc", "check", main], "")?
 	Check.that!("an Invoices.Id is not an Orders.Id", !check.ok and check.output.contains("Invoices.Id") and check.output.contains("Orders.Id"), check.output)
 }
 

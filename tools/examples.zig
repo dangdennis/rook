@@ -144,7 +144,7 @@ fn run(repo: Repo, dir: []const u8, template: []const u8, app: *[]const u8, exam
         },
         .compile_fail => {
             const result = std.process.run(a, repo.io, .{
-                .argv = roc.commandLine(repo, "check", main, &.{"--no-cache"}),
+                .argv = roc.commandLine(repo, "check", main, &.{}),
                 .cwd = .{ .path = repo.root },
                 .environ_map = repo.environ,
             }) catch |err| return std.fmt.allocPrint(a, "Cannot run the compiler: {t}", .{err}) catch oom();
@@ -156,7 +156,7 @@ fn run(repo: Repo, dir: []const u8, template: []const u8, app: *[]const u8, exam
         .check, .@"test" => {
             if (example.mode == .@"test" and !hasExpect(example.code)) return "The example needs an expect";
             const command = if (example.mode == .check) "check" else "test";
-            if (!repo.succeeds(roc.commandLine(repo, command, main, &.{"--no-cache"}), repo.root, .inherit)) return "The compiler refused the example";
+            if (!repo.succeeds(roc.commandLine(repo, command, main, if (example.mode == .check) &.{} else &.{"--no-cache"}), repo.root, .inherit)) return "The compiler refused the example";
         },
     }
     return null;

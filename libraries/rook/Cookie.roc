@@ -66,8 +66,8 @@ Cookie :: {
 	signed : CookieName, Str, KeyRing, { now : Instant, lasts : Duration } -> Cookie
 	signed = |cookie_name, text, keys, { now, lasts }| {
 		expiry = now.plus(lasts).to_unix_millis().to_str()
-		signed_value = CookieValue.sign(keys, Signed, cookie_name, { prefix: expiry, text })
-		new(cookie_name, signed_value).with_max_age(lasts)
+		signed_text = CookieValue.sign(keys, Signed, cookie_name, { prefix: expiry, text })
+		new(cookie_name, signed_text).with_max_age(lasts)
 	}
 
 	## Remove `name` from the browser. Set the Path and Domain it was created with.

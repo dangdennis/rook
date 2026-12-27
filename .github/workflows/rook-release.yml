@@ -95,7 +95,7 @@ jobs:
           source=$(git rev-parse --verify "${tag##*-}^{commit}")
           echo "$sha256  $asset" > SHA256SUMS
           gh release create "$tag" "platforms/web/dist/$asset" SHA256SUMS --target "$source" --latest=false \
-            --title "Rook web for Roc 0.1 · Linux x86-64 and macOS Apple silicon" \
+            --title "Rook web · Linux x86-64 and macOS Apple silicon" \
             --notes "The native web platform Rook's apps and libraries name. \`roc build\` downloads it, so you don't need to. Built from $source with \`zig build web/package\`."
       - name: Publish Rook
         run: |

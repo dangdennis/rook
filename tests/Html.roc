@@ -114,18 +114,18 @@ start_tag = |bytes, from| {
 			$open = False
 		} else {
 			key_end = skip(bytes, $at, |b| !(is_space(b) or b == '=' or b == '>' or b == '/'))
-			key = text(bytes, $at, key_end).with_ascii_lowercased()
+			key = text_between(bytes, $at, key_end).with_ascii_lowercased()
 			after_key = skip(bytes, key_end, is_space)
 			if at(bytes, after_key) == '=' {
 				value_start = skip(bytes, after_key + 1, is_space)
 				quote = at(bytes, value_start)
 				if quote == '"' or quote == '\'' {
 					close = skip(bytes, value_start + 1, |b| b != quote)
-					$attributes = $attributes.append((key, unescape(text(bytes, value_start + 1, close))))
+					$attributes = $attributes.append((key, unescape(text_between(bytes, value_start + 1, close))))
 					$at = close + 1
 				} else {
 					value_end = skip(bytes, value_start, |b| !(is_space(b) or b == '>'))
-					$attributes = $attributes.append((key, unescape(text(bytes, value_start, value_end))))
+					$attributes = $attributes.append((key, unescape(text_between(bytes, value_start, value_end))))
 					$at = value_end
 				}
 			} else {
@@ -134,7 +134,7 @@ start_tag = |bytes, from| {
 			}
 		}
 	}
-	{ name: text(bytes, from, name_end).with_ascii_lowercased(), attributes: $attributes, end: $at + 1 }
+	{ name: text_between(bytes, from, name_end).with_ascii_lowercased(), attributes: $attributes, end: $at + 1 }
 }
 
 unescape : Str -> Str
@@ -151,8 +151,8 @@ unescape = |value|
 at : List(U8), U64 -> U8
 at = |bytes, index| bytes.get(index) ?? 0
 
-text : List(U8), U64, U64 -> Str
-text = |bytes, start, end| Str.from_utf8_lossy(bytes.sublist({ start, len: end - start.min(end) }))
+text_between : List(U8), U64, U64 -> Str
+text_between = |bytes, start, end| Str.from_utf8_lossy(bytes.sublist({ start, len: end - start.min(end) }))
 
 skip : List(U8), U64, (U8 -> Bool) -> U64
 skip = |bytes, from, keep| {
@@ -179,7 +179,7 @@ find_caseless : List(U8), U64, Str -> U64
 find_caseless = |bytes, from, needle| {
 	length = needle.count_utf8_bytes()
 	var $at = from
-	while $at < bytes.len() and !text(bytes, $at, $at + length).caseless_ascii_equals(needle) {
+	while $at < bytes.len() and !text_between(bytes, $at, $at + length).caseless_ascii_equals(needle) {
 		$at = $at + 1
 	}
 	$at

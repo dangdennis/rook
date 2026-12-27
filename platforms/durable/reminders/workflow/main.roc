@@ -1,6 +1,6 @@
 app [workflows] {
 	pf: platform "../../../../platforms/web/dbos/linear/main.roc",
-	roc: "0.1.0",
+	roc: "nightly-2026-12-26-fe36e5c",
 }
 
 import pf.Workflow

@@ -96,7 +96,7 @@ What the check does not cover:
 - The compiler skips a query in a function that nothing in the app calls. Run `roc check` on the app's `main.roc`. A module checked by itself may pass with a wrong query.
 - Parameters are written `:name`. Double quotes are for names; write text in single quotes.
 
-Roc 0.1.0 can crash while checking a call that passes on a record from a function's argument. Build the record in the call: `|db, { author, message }| db.execute!("INSERT ...", { author, message })`. This is item 20 in [Roc 0.1.0 bugs](../../docs/roc-bugs.md).
+Roc 0.1.0 can crash while checking a call that passes on a record from a function's argument. Build the record in the call: `|db, { author, message }| db.execute!("INSERT ...", { author, message })`. This is item 20 in [Roc bugs](../../docs/roc-bugs.md).
 
 The check runs in the compiler, through a string literal's `from_quote`. The idea of checking SQL there, and of learning a record's fields from its parser, comes from [roc-pg](https://github.com/niclas-ahden/roc-pg), which does it for PostgreSQL.
 

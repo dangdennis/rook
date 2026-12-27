@@ -46,8 +46,9 @@ jobs:
         id: verify
         working-directory: bundle
         run: |
-          jq -e --arg sha "$SOURCE_SHA" --arg run "$RUN_ID" '
-            .rocky_commit == $sha and .github_run_id == $run and .targets == ["x64musl", "arm64mac"] and .roc == "0.1.0"' build.json
+          roc=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/.roc-version?ref=$SOURCE_SHA")
+          jq -e --arg sha "$SOURCE_SHA" --arg run "$RUN_ID" --arg roc "$roc" '
+            .rocky_commit == $sha and .github_run_id == $run and .targets == ["x64musl", "arm64mac"] and .roc == $roc' build.json
           bundles=(*.tar.zst)
           [[ ${#bundles[@]} == 1 && ${bundles[0]} =~ ^[1-9A-HJ-NP-Za-km-z]+\.tar\.zst$ ]]
           sha256sum "${bundles[0]}" | diff - SHA256SUMS
@@ -83,6 +84,6 @@ jobs:
           digest=$(sha256sum "${bundles[0]}" build.json Cargo.lock SHA256SUMS | sha256sum | cut -d" " -f1)
           test "$digest" = "$EXPECTED"
           tag="rook-web-0.1-${SOURCE_SHA:0:7}"
-          notes="Rook web platform for Roc 0.1.0, for Linux x86-64 (musl) and macOS on Apple silicon. Verify the archive with SHA256SUMS before unpacking. The native dependencies and build provenance are supplied alongside the archive. The standalone Roc consumer passed its native password and verified PostgreSQL TLS checks on both systems in https://github.com/$GH_REPO/actions/runs/$RUN_ID."
+          notes="Rook web platform for Roc $(jq -r .roc build.json), for Linux x86-64 (musl) and macOS on Apple silicon. Verify the archive with SHA256SUMS before unpacking. The native dependencies and build provenance are supplied alongside the archive. The standalone Roc consumer passed its native password and verified PostgreSQL TLS checks on both systems in https://github.com/$GH_REPO/actions/runs/$RUN_ID."
           gh release create "$tag" "${bundles[0]}" Cargo.lock build.json SHA256SUMS \
-            --target "$SOURCE_SHA" --title "Rook web for Roc 0.1 · Linux x86-64 and macOS Apple silicon" --notes "$notes" --latest=false
+            --target "$SOURCE_SHA" --title "Rook web · Linux x86-64 and macOS Apple silicon" --notes "$notes" --latest=false

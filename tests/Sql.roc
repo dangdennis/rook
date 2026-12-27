@@ -15,7 +15,7 @@ Sql :: [].{
 				probe = "${dir}/main.roc"
 				check! = |text| {
 					Tool.write!(probe, text)?
-					result = Tool.run!(rocky, ["roc", "check", probe, "--no-cache"], "")?
+					result = Tool.run!(rocky, ["roc", "check", probe], "")?
 					Ok((result.ok, squash(result.output)))
 				}
 				with_probe = |result, query| "${source.replace_each(entry, "\t_ = probe!(db)\n${entry}")}\nprobe! : Db => Try(${result}, Sqlite.QueryError)\nprobe! = |db| db.${query}\n"

@@ -1,5 +1,5 @@
-/* Shared runtime symbols for the Roc 0.1.0.
- * See roc-lang/roc src/builtins/host_abi.zig at 0.1.0.
+/* Shared runtime symbols for Roc.
+ * See roc-lang/roc src/builtins/host_abi.zig.
  */
 #include <inttypes.h>
 #include <stdint.h>

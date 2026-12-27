@@ -104,8 +104,8 @@ you agree to license your contribution under it.
 ## More
 
 - [Development guide](docs/development.md): every command and how the pins work.
-- [AGENTS.md](AGENTS.md): notes for coding agents, including the Roc 0.1.0
-  bugs met while building Rook, listed in [docs/roc-bugs.md](docs/roc-bugs.md).
+- [AGENTS.md](AGENTS.md): notes for coding agents, including the
+  Roc bugs met while building Rook, listed in [docs/roc-bugs.md](docs/roc-bugs.md).
 
 ## Protect agent transcripts
 

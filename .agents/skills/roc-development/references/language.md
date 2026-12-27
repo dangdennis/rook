@@ -115,7 +115,7 @@ expect match Count.parse("oops") {
 - A type module exposes the type matching its filename and its associated
   members. Avoid transplanting alpha4's `module [function]` pattern.
 - An app, package or platform can record its compiler version with a `roc`
-  dependency entry: `app [main!] { pf: platform "...", roc: "0.1.0" }`. A
+  dependency entry: `app [main!] { pf: platform "...", roc: "nightly-2026-12-26-fe36e5c" }`. A
   mismatched compiler warns but still builds. `roc` is therefore not usable
   as a package shorthand.
 - An app header naming only packages (`app [main!] { algo: "..." }`), or no

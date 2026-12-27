@@ -165,19 +165,12 @@ pub fn build(self: Project, repo: Repo) void {
     self.tryBuild(repo) catch fail("Cannot build {s}", .{self.entry});
 }
 
-/// Build the app into `dev_target`, or exit. Roc 0.1.0's fast compiler crashes on some
-/// apps, and those get the options of `rook build`.
+/// Build the app into `dev_target`, or exit.
 pub fn buildForDevelopment(self: Project, repo: Repo) void {
-    roc.tryBuild(repo, self.entry, self.dev_target, self.dev_options) catch |failure| {
-        if (failure == error.CompilerCrashed) {
-            std.debug.print("The compiler crashed. Building with [app].options instead, which takes longer.\n", .{});
-            if (roc.tryBuild(repo, self.entry, self.dev_target, self.options)) |_| return else |_| {}
-        }
-        fail("Cannot build {s}", .{self.entry});
-    };
+    roc.build(repo, self.entry, self.dev_target, self.dev_options);
 }
 
-pub fn tryBuild(self: Project, repo: Repo) roc.Failure!void {
+pub fn tryBuild(self: Project, repo: Repo) error{BuildFailed}!void {
     return roc.tryBuild(repo, self.entry, self.target, self.options);
 }
 

@@ -32,7 +32,7 @@ named for it, and delete the item here. Add new items as you meet them.
 | 18. Error messages that point at the wrong place | Not tested (no small repro) |
 | 19. `roc test` traps on rook-auth-postgres | Not tested (no small repro) |
 | 20. `boxy_lowering` segfault on a passed-on parameter record | Not tested (no small repro) |
-| 21. `roc check --no-cache` traps on `.params` routes | Present on nightly-2026-12-26 |
+| 21. `boxy_lowering` trap on an early `return` in a route's closure | Present on nightly-2026-12-26 |
 
 ## Wrong code: the program builds, then misbehaves
 
@@ -60,7 +60,9 @@ Req :: { time : Try(Instant, [NoClock]), ... }.{
 - **Workaround.** `Req.time` in `libraries/rook/Req.roc` builds a new value
   with a `match`. `platforms/web/upstream/platform/Tcp.roc` (`read_line!`) uses
   `match` instead of `?` for the same reason. In handlers, `x ? |_| NewTag`
-  is safe too.
+  is safe too. On nightlies since 2026-12-20 a bare `?` on the `href` or `url` of a
+  `.params` route can also crash an optimized build: write
+  `route.href(params) ? |BadRequest(reason)| BadRequest(reason)`.
 - **Test.** `zig build rook/test-routes`: the `/clock` handler in
   `tests/routes/main.roc` crashes the route test app without
   the workaround.
@@ -125,15 +127,14 @@ body of `reserve!` in `PostgresAuth.throttle` is replaced by an error.
   rook/test-storage` runs it against PostgreSQL. The website keeps its
   expectations in modules that do not import its store.
 
-### 21. `roc check --no-cache` traps on `.params` routes
+### 21. `boxy_lowering` trap on an early `return` in a route's closure
 
-An app with `Route.get("/h/:name").params({ name: Schema.text(...) })` stops
-`roc check --no-cache` with SIGTRAP and no message. The nightly's `-safe` build
-says `Boxy lowering invariant violated: asked for the committed layout of an open
-type`. `roc check` without the flag passes, even with an empty cache, and so do
-`roc build` and `roc test`. Nightlies before 2026-12-20 do not have it.
+`return Err(BadRequest(...))` in the closure that writes a `.params` route's URL
+stops `roc check --no-cache` and `roc test` with a trap. Nightlies before
+2026-12-20 do not have it.
 
-- **Workaround.** Rook's tools and tests leave the flag out of `roc check`.
+- **Workaround.** `require_count(...)?` in `libraries/rook/Route.roc`.
+- **Test.** `zig build examples/test` checks apps with `.params` routes.
 
 ## Features that Roc does not have
 

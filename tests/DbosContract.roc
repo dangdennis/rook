@@ -87,7 +87,7 @@ compiles! = |what, dir, host, checker, code| {
 	check! = |source| {
 		Tool.write!("${dir}/Probe.roc", source)?
 		program = checker.first() ?? "roc"
-		ran = Server.command!(program, checker.drop_first(1).concat(["${dir}/main.roc"]), []).stdout(Capture).stderr(MergeWithStdout).run!() ? |err| "${program}: ${Str.inspect(err)}"
+		ran = Server.command!(program, checker.drop_first(1).concat(["${dir}/main.roc", "--no-cache"]), []).stdout(Capture).stderr(MergeWithStdout).run!() ? |err| "${program}: ${Str.inspect(err)}"
 		Ok((ran.status == Exited(0), Str.from_utf8_lossy(ran.stdout_bytes)))
 	}
 	(ok, printed) = check!(code.source)?

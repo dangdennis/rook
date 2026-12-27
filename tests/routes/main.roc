@@ -39,7 +39,7 @@ route = Route.post("/versions/:owner/:rev/files/:file/view").params({ owner: Rou
 
 show! = |input| {
 	addr = input.params
-	Ok(Res.json({ owner: addr.owner.to_str(), revision: addr.rev.text(), file: addr.file.to_str(), href: route.href(addr)? }))
+	Ok(Res.json({ owner: addr.owner.to_str(), revision: addr.rev.text(), file: addr.file.to_str(), href: route.href(addr) ? |BadRequest(reason)| BadRequest(reason) }))
 }
 
 Shift : { shelf : U64, offset : I64 }
@@ -90,7 +90,7 @@ read_chapter! = |input| {
 	address = input.params
 	filters : { limit : U64, search : Str, newest : Bool }
 	filters = input.query
-	href = reader_page.href(address, filters)?
+	href = reader_page.href(address, filters) ? |BadRequest(reason)| BadRequest(reason)
 	Ok(Res.json({ address, filters, href }))
 }
 
@@ -99,7 +99,7 @@ actions = [
 	Route.post("/query-first").query(page).body(payload).handle(|i| Ok(Res.json({ page: page_number(i.query), text: i.body.read()? }))),
 	Route.post("/body-first").body(payload).query(page).handle(|i| Ok(Res.json({ page: page_number(i.query), text: i.body.read()? }))),
 	route.handle(show!),
-	shift.handle(|i| Ok(Res.json({ shelf: i.params.shelf, offset: i.params.offset, href: shift.href(i.params)? }))),
+	shift.handle(|i| Ok(Res.json({ shelf: i.params.shelf, offset: i.params.offset, href: shift.href(i.params) ? |BadRequest(reason)| BadRequest(reason) }))),
 	tally.handle(|i| Ok(Res.json({ n: i.params, href: tally.href(i.params) }))),
 	files.handle(|i| Ok(Res.json({ tail: i.params.to_str(), href: files.href(i.params) }))),
 	private_files.handle(

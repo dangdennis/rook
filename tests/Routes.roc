@@ -151,17 +151,17 @@ compiler! = |rocky| {
 				Ok((result.ok, result.output))
 			}
 			form = "${source}\nlogin_form = Route.post(\"/login\").body(Body.text_form({ username: \"\" }))\nwrong_name = login_form.form_target().names.usernam\n"
-			(form_ok, form_output) = check!(form, "check", [])?
+			(form_ok, form_output) = check!(form, "check", ["--no-cache"])?
 			Check.that!("a form can only name a declared field", !form_ok and form_output.contains("field named usernam") and form_output.contains("username"), form_output)?
 
 			swapped = "${source}\nwrong : Address -> Try(Str, [BadRequest(Str)])\nwrong = |a| route.href({ owner: a.rev, rev: a.owner, file: a.file })\n"
-			(swap_ok, swap) = check!(swapped, "check", [])?
+			(swap_ok, swap) = check!(swapped, "check", ["--no-cache"])?
 			Check.that!("swapping two typed captures is a type error", !swap_ok and swap.contains("Revision") and swap.contains("PathSegment"), swap)?
 
 			Tool.call!(".build/typed-layer-tests", [])?
 			Check.that!("typed layers run", True, "")?
 			for stack in ["authorize.then(session)", "authorize.when(|_| True)"] {
-				(ok, output) = check!(layers.replace_each("session.then(authorize)", stack), "check", [])?
+				(ok, output) = check!(layers.replace_each("session.then(authorize)", stack), "check", ["--no-cache"])?
 				Check.that!("the layer stack ${stack} is a type error", !ok and output.contains("type mismatch") and output.contains("Layer"), output)?
 			}
 
@@ -169,7 +169,7 @@ compiler! = |rocky| {
 				("Middleware.require_content_type([\"*/json\"])", "a media range is"),
 				("Req.get(\"/\").accepts(\"text/*\")", "a media type is type/subtype"),
 			] {
-				(ok, output) = check!("${layers}\nrejected = ${expression}\n", "check", [])?
+				(ok, output) = check!("${layers}\nrejected = ${expression}\n", "check", ["--no-cache"])?
 				Check.that!("${expression} does not compile: ${diagnostic}", !ok and squash(output).contains(diagnostic), output)?
 			}
 
@@ -189,7 +189,7 @@ compiler! = |rocky| {
 				("Schema.boolean.default(True)", "Schema.boolean.default(\"yes\")", "Bool"),
 			] {
 				Check.that!("the routes test declares ${original}", source.contains(original), "")?
-				(ok, output) = check!(source.replace_each(original, replacement), "check", [])?
+				(ok, output) = check!(source.replace_each(original, replacement), "check", ["--no-cache"])?
 				Check.that!("${replacement} is rejected: ${diagnostic}", !ok and squash(output).contains(diagnostic), output)?
 			}
 
@@ -209,12 +209,12 @@ compiler! = |rocky| {
 				("Route.response(4040, [])", "an HTTP status is from 100 to 599"),
 				("Route.PathCodec.new({ parse: |s| Ok(s), format: |s| s, schema: JsonSchema.string, example: \"..\" })", "path segment other than . or .."),
 			] {
-				(ok, output) = check!("${source}\nrejected = ${declaration}\n", "check", [])?
+				(ok, output) = check!("${source}\nrejected = ${declaration}\n", "check", ["--no-cache"])?
 				Check.that!("${declaration} does not compile: ${diagnostic}", !ok and squash(output).contains(diagnostic), output)?
 			}
 			with_req = source.replace_each("import rook.Res\n", "import rook.Res\nimport rook.Req\n")
 			unchecked = "${with_req}\nrejected : Req -> Res\nrejected = |req| Res.redirect(req.query(\"next\") ?? \"/\")\n"
-			(redirect_ok, redirect) = check!(unchecked, "check", [])?
+			(redirect_ok, redirect) = check!(unchecked, "check", ["--no-cache"])?
 			Check.that!("a redirect to a query value is a type error", !redirect_ok and redirect.contains("LocalUrl"), redirect)?
 
 			for (expression, diagnostic) in [

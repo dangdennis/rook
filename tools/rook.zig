@@ -85,7 +85,7 @@ pub fn run(repo: Repo, invoked: []const u8, args: []const []const u8) !void {
 
     // App commands.
     if ((is(command, "check") or is(command, "test")) and rest.len == 0)
-        roc.run(repo, command, app(repo).entry, if (is(command, "test")) &.{"--no-cache"} else &.{});
+        roc.run(repo, command, app(repo).entry, &.{"--no-cache"});
     if (is(command, "build") and (rest.len == 0 or (rest.len == 1 and is(rest[0], "--dev")))) {
         const project = app(repo);
         const dev_build = rest.len == 1;

@@ -54,8 +54,6 @@ most often:
   the bad expression. Read the whole build output.
 - Annotate effectful wrapper closures and exported numeric lambdas; without an
   annotation the type checker can hang or the compiler crash.
-- `roc check --no-cache` crashes the compiler on routes with `.params`. Run
-  `roc check` without the flag.
 - A one-field record `{ id }` parses as a block: write `{ id: id }`.
 - Decoding a SQLite row into a record of more than about 7 fields makes
   optimized builds take minutes. Keep row records small and join in Roc.

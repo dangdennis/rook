@@ -2,10 +2,10 @@
 
 One Roc binary serves HTTP and works its own jobs on SQLite with [rook-jobs](../../libraries/rook-jobs/README.md). The example owns its migration history; use a database of its own.
 
-From the Rook root, run `zig build tools rook/setup`, then:
+From the Rook root, run `zig build setup`, then:
 
 ```sh
-zig-out/bin/rook-helper build examples/order-workflow/main.roc /tmp/orders
+./scripts/roc build examples/order-workflow/main.roc --output=/tmp/orders
 export ROOK_DB="$PWD/orders.sqlite"
 export ROOK_WRITE_TOKEN="$(openssl rand -hex 32)"
 /tmp/orders                         # loopback port 8000

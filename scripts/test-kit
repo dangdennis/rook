@@ -1,51 +1,60 @@
 #!/bin/sh
-# `zig build kit-test`: use the kit packed in KIT the way an app in its own
-# repository does: unpack it beside the app, set up, create the app, add a
-# feature, build it and ask it for a page.
+# Install a single source bundle, then use Roc from outside the checkout.
 set -eu
 cd "$(dirname "$0")/.."
-case "$(uname -s)-$(uname -m)" in
-Linux-x86_64) system=linux-x86_64 ;;
-Darwin-arm64) system=macos-arm64 ;;
-*)
-	echo "No kit for $(uname -s) $(uname -m)" >&2
-	exit 1
-	;;
-esac
-archive=$(ls "$PWD/$1"/rook-*-"$system".tar.gz)
+root=$PWD
+archive="$root/$1/$(cat "$1/bundle")"
 work=$(mktemp -d)
 server=
-trap 'if [ -n "$server" ]; then kill "$server" 2>/dev/null || true; fi; rm -rf "$work"' EXIT
-cd "$work"
-# Nothing here may come from the checkout.
-unset XDG_CACHE_HOME
-mkdir vendor
-tar -xzf "$archive" -C vendor
-mv vendor/rook-* vendor/rook
-rook="$work/vendor/rook/bin/rook"
-"$rook" help generate | grep -q -- '--scope owner'
-"$work/vendor/rook/bin/rook-helper" rook help all | grep -q 'Repository commands'
-# The release holding a new platform archive may not be published yet.
-if [ -n "${ROOK_KIT_PLATFORM:-}" ]; then
-	mkdir -p vendor/rook/platforms/web/dist
-	cp "$ROOK_KIT_PLATFORM" vendor/rook/platforms/web/dist/
-fi
-"$rook" setup
-"$rook" new shop
-grep -q '"../vendor/rook/libraries/rook/main.roc"' shop/main.roc
+stop_server() {
+	# roc run waits for its foreground app. Terminate the app so it drains
+	# its own server and Roc can reap it.
+	child=$(ps -Ao pid=,ppid= | awk -v parent="$server" '$2 == parent { print $1; exit }')
+	kill "${child:-$server}" 2>/dev/null || true
+	wait "$server" || true
+	server=
+}
+trap 'if [ -n "$server" ]; then stop_server; fi; rm -rf "$work"' EXIT
+export HOME="$work" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache"
+# Reuse only the verified public dependencies, including the pre-release
+# web host on release CI. No system compiler or global installs are needed.
+mkdir -p "$work/cache/roc/packages" "$work/blocked"
+for package in .cache/roc/packages/*; do
+	[ -d "$package" ] || continue
+	ln -s "$root/$package" "$work/cache/roc/packages/"
+done
+export PATH="$work/blocked:$root/.tools/roc:$PATH" ROOK_TOOL_LOG="$work/tool.log"
+for tool in zig cargo rustc rook; do
+	printf '#!/bin/sh\necho "$0" >> "$ROOK_TOOL_LOG"\nexit 1\n' >"$work/blocked/$tool"
+	chmod +x "$work/blocked/$tool"
+done
+roc run tools/install/main.roc "$archive"
+mkdir "$work/project"
+cd "$work/project"
+roc run rook help generate | grep -q -- '--scope owner'
+roc run rook help all | grep -q 'roc build'
+roc run rook new shop
+grep -q '"vendor/rook/rook/main.roc"' shop/main.roc
 cp shop/main.roc original.roc
-if "$rook" new shop || "$rook" --directory shop generate Order --scope owner --write-access public; then
+if roc run rook new shop || roc run rook --directory shop generate Order --scope owner --write-access public; then
 	echo "Expected the CLI to refuse an existing app or an unsafe access policy" >&2
 	exit 1
 fi
 cmp original.roc shop/main.roc
-"$rook" -C shop generate Order --json --write-access public
-"$rook" -C shop check
-"$rook" roc test shop/main.roc
-"$rook" build shop/main.roc "$work/plain"
-[ -x "$work/plain" ]
-"$rook" -C shop routes | grep /orders
-"$rook" -C shop openapi >openapi.json
+roc run rook -C shop generate Order --json --write-access public
+(cd shop && roc check && roc test && roc build)
+[ -x shop/main ]
+roc run rook -C shop doctor
+# Starters apply migrations on startup. A separate migration command
+# requires an explicit inspection hook and must fail before touching the file.
+if roc run rook -C shop migrate --database smoke.sqlite; then
+	echo "Accepted an undeclared migration hook" >&2
+	exit 1
+fi
+[ ! -e shop/smoke.sqlite ]
+roc run rook -C shop routes | grep /orders
+roc run rook -C shop openapi >openapi.json
+[ "$(head -c 1 openapi.json)" = '{' ]
 grep -q '"/api/orders"' openapi.json
 
 # Supplying a database and paths must work outside a project. A valid write
@@ -53,11 +62,11 @@ grep -q '"/api/orders"' openapi.json
 : >"empty db.sqlite"
 printf '%s\n' 'CREATE TABLE orders(id INTEGER)' >create.sql
 printf '%s\n' "SELECT :id, '?' /* ? */" >query.sql
-"$rook" sql check --database "empty db.sqlite" create.sql query.sql
+roc run rook sql check --database "empty db.sqlite" create.sql query.sql
 [ ! -s "empty db.sqlite" ]
 for sql in 'SELECT * FROM orders' 'SELECT ?1' 'SELECT 1; SELECT 2' '-- empty'; do
 	printf '%s\n' "$sql" >bad.sql
-	if "$rook" sql check --database "empty db.sqlite" bad.sql; then
+	if roc run rook sql check --database "empty db.sqlite" bad.sql; then
 		echo "Unexpectedly accepted $sql" >&2
 		exit 1
 	fi
@@ -85,19 +94,15 @@ serves() {
 	server=
 }
 
-released=$("$rook" -C shop build)
-quick=$("$rook" -C shop build --dev)
-[ "$released" != "$quick" ]
-serves "$released"
-serves "$quick"
-# Exercise the supervisor with the already-built development binary.
-ROOK_PORT=$port "$rook" -C shop dev >dev.log 2>&1 &
+serves "$PWD/shop/main"
+# Exercise the supervisor, including a broken edit.
+ROOK_PORT=$port roc run rook -C shop dev >dev.log 2>&1 &
 server=$!
 await_page() {
 	tries=0
 	until [ "$(curl --max-time 2 --fail --silent "http://127.0.0.1:$port/hello/kit" || true)" = "$1" ]; do
 		tries=$((tries + 1))
-		if [ "$tries" -ge 100 ] || ! kill -0 "$server" 2>/dev/null; then
+		if [ "$tries" -ge 200 ] || ! kill -0 "$server" 2>/dev/null; then
 			cat dev.log >&2
 			exit 1
 		fi
@@ -110,7 +115,7 @@ printf '\nbroken = unbound_value\n' >>shop/main.roc
 tries=0
 until grep -q 'Build failed' dev.log; do
 	tries=$((tries + 1))
-	if [ "$tries" -ge 100 ]; then
+	if [ "$tries" -ge 200 ]; then
 		cat dev.log >&2
 		exit 1
 	fi
@@ -119,7 +124,9 @@ done
 await_page "Hello, kit!"
 sed 's/Hello, /Welcome, /' good.roc >shop/main.roc
 await_page "Welcome, kit!"
-kill "$server"
-wait "$server"
-server=
+stop_server
+if [ -s "$ROOK_TOOL_LOG" ]; then
+	cat "$ROOK_TOOL_LOG" >&2
+	exit 1
+fi
 echo "An app outside the repository runs on $(basename "$archive")"

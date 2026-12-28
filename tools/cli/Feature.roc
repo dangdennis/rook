@@ -1,7 +1,6 @@
 import pf.Cmd
-import pf.Duration
-import pf.Env
 import pf.OsStr
+import pf.Env
 import pf.Path
 import pf.Stdout
 import Command
@@ -10,24 +9,19 @@ import Files
 import Project
 
 Feature :: [].{
-	create! : Path, Command.Feature => Try({}, Str)
-	create! = |helper, options| {
+	create! : Str, Command.Feature => Try({}, Str)
+	create! = |root, options| {
 		if (!valid(options.singular, 49)) return Err("Supply a singular PascalCase name such as Order.")
 		name = options.plural ?? pluralize(options.singular)
 		if (!valid(name, 51)) return Err("Use a PascalCase plural module name.")
-		if (!(Path.unix("main.roc").is_file!() ?? False)) return Err("Create the application first with rook new NAME.")
+		if (!(Path.unix("main.roc").is_file!() ?? False)) return Err("Create the application first with roc run rook new NAME.")
 		app = Project.load!()?
 		if (app.entry != "${app.dir}/main.roc") return Err("Use generate in a Rook starter app: rook.toml sets [app].entry to something other than main.roc")
-		root = Files.root!()?
 
-		# The lock covers the read, the version assignment and the final rename.
-		lock = Cmd.new(helper.to_os_str()).arg("lock-dir").stdin(Pipe).stdout(Pipe).stderr(Inherit).spawn!() ? |_| "Cannot lock the app"
-		result = match lock.read!(Duration.seconds(30)) {
-			Ok(Stdout(['1'])) => generate!(helper, root, app.dir, name, options)
-			_ => Err("Cannot acquire the app directory lock")
-		}
-		_ = lock.close_stdin!()
-		_ = lock.close!()
+		lock = Path.unix(".rook-generate.lock")
+		lock.create_dir!() ? |_| "Cannot acquire .rook-generate.lock. If a generator was interrupted, check that it stopped before removing the empty lock directory."
+		result = generate!(root, app.dir, name, options)
+		lock.delete_empty!() ? |_| "Cannot release .rook-generate.lock"
 		result
 	}
 }
@@ -63,8 +57,8 @@ kebab = |name| {
 
 template! = |root, name| Files.read!("${root}/tools/templates/${name}", 1048576)
 
-generate! : Path, Str, Str, Str, Command.Feature => Try({}, Str)
-generate! = |helper, root, dir, name, options| {
+generate! : Str, Str, Str, Command.Feature => Try({}, Str)
+generate! = |root, dir, name, options| {
 	if (Path.unix("${name}.roc").exists!() ?? True) return Err("${name} already exists.")
 	path = kebab(name)
 	table = "resource_".concat(path.replace_each("-", "_"))
@@ -87,7 +81,7 @@ generate! = |helper, root, dir, name, options| {
 	folder = Path.unix("migrations")
 	folder.create_all!() ? |_| "Cannot create migrations/"
 	stage = Env.create_temp_dir_in!(Path.unix(dir), ".scratch-") ? |_| "Cannot stage the feature"
-	result = install!(helper, stage, main, modules, migration, sql)
+	result = install!(stage, main, modules, migration, sql)
 	stage.delete_all!() ? |_| "Cannot clean up ${stage.display()}"
 	result?
 	Stdout.line!("Created ${name}.roc and migrations/${migration}. Mounted /${path}.").map_err(|_| "Cannot write output")
@@ -160,15 +154,15 @@ render! = |root, options, { name, scope, path, table, number, migration }| {
 
 # Format before publishing. Hard links never replace existing modules. If a
 # link or the last rename fails, undo only links this invocation created.
-install! : Path, Path, Str, Modules, Str, Str => Try({}, Str)
-install! = |helper, stage, main, modules, migration, sql| {
-	var $args = ["roc", "fmt"]
+install! : Path, Str, Modules, Str, Str => Try({}, Str)
+install! = |stage, main, modules, migration, sql| {
+	var $args = ["fmt"]
 	for (name, text) in modules.append(("main.roc", main)) {
 		file = stage.join(name).display()
 		Files.write!(file, text)?
 		$args = $args.append(file)
 	}
-	output = Cmd.new(helper.to_os_str()).args($args.map(OsStr.from_str)).run!() ? |_| "Cannot run roc fmt"
+	output = Cmd.new("roc").args($args.map(OsStr.from_str)).run!() ? |_| "Cannot run roc fmt"
 	if (output.status != Exited(0)) return Err("roc fmt failed:\n${Str.from_utf8_lossy(output.stdout_bytes)}${Str.from_utf8_lossy(output.stderr_bytes)}")
 	Files.write!(stage.join(migration).display(), sql)?
 	files = modules.map(|(name, _)| (name, name)).append((migration, "migrations/${migration}"))

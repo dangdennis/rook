@@ -25,20 +25,28 @@ Files :: [].{
 		"/".concat(Str.join_with(parts, "/"))
 	}
 
+	# The installed executable lives in bin/ beside its verified source/.
+	# A source run uses the templates in the checkout instead.
 	root! : () => Try(Str, Str)
 	root! = || {
+		exe = Env.exe_path!() ? |_| "Cannot locate the installed app"
+		bin = exe.parent() ? |_| "Cannot locate the install directory"
+		entry = bin.parent() ? |_| "Cannot locate the install directory"
+		source = entry.join("source")
+		if (source.join("tools/templates/simple.roc").is_file!() ?? False) return source.to_str().map_err(|_| "Invalid install path")
+		checkout!()
+	}
+
+	checkout! : () => Try(Str, Str)
+	checkout! = || {
 		cwd = Env.cwd!() ? |_| "Cannot locate the current directory"
-		exe = Env.exe_path!() ? |_| "Cannot locate rook"
-		bin = exe.parent() ? |_| "Cannot locate the Rook bin directory"
-		for base in [cwd, bin] {
-			var $dir = Ok(base)
-			while $dir.is_ok() {
-				path = $dir ?? base
-				if (path.join("toolchain.json").is_file!() ?? False) return path.to_str().map_err(|_| "Invalid Rook directory")
-				$dir = path.parent()
-			}
+		var $dir = Ok(cwd)
+		while $dir.is_ok() {
+			path = $dir ?? cwd
+			if (path.join("tools/cli/main.roc").is_file!() ?? False) return path.to_str().map_err(|_| "Invalid checkout path")
+			$dir = path.parent()
 		}
-		Err("Cannot locate Rook's toolchain.json")
+		Err("This operation needs a Rook checkout.")
 	}
 
 	read! : Str, U64 => Try(Str, Str)

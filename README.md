@@ -9,31 +9,36 @@ Read the manual at **[rookdocs.up.railway.app](https://rookdocs.up.railway.app)*
 | Explore | Start here |
 | --- | --- |
 | Learn Rook | The [manual](https://rookdocs.up.railway.app): a first app, routing, forms, SQL, jobs and deployment |
-| Build an app | [Build apps with Rook](tools/README.md): the `rook` command and the starter app |
+| Build an app | [Build apps with Rook](tools/README.md): `roc run rook` and the starter app |
 | Read the API | The [core package](libraries/rook/README.md) and the [package guide](docs/pages/packages.md) |
 | See whole apps | [examples/](examples/README.md): a gallery of four apps and small hello, todo and HTTP examples |
 | Run it natively | The [web platform](platforms/web/README.md) adds a PostgreSQL pool, Argon2id and DBOS or Temporal workers to basic-webserver |
 
 ## Use it in your own app
 
-Each [release](https://github.com/dangdennis/rook/releases) has one download per
-system, with the `rook` command and the libraries your app imports. Unpack it
-inside your app's repository and create the app beside it:
+Install [Roc nightly-2026-12-26-fe36e5c](https://github.com/roc-lang/nightlies/releases/tag/nightly-2026-12-26-fe36e5c)
+and put `roc` on your PATH. Rook apps run on Linux x86-64 and macOS 11 or later
+on Apple silicon.
+
+For a [release](https://github.com/dangdennis/rook/releases) with a source
+bundle, copy its `roc install rook` command, including the full hashed URL.
+To install this revision from the checkout instead, run `ROC=roc scripts/kit --install`
+from the repository root. Both paths use Roc's version-specific install store.
+
+In a directory where you keep your projects, run
 
 ```sh
-system=linux-x86_64    # or macos-arm64
-curl -fLO "https://github.com/dangdennis/rook/releases/download/v0.2.0/rook-0.2.0-$system.tar.gz"
-mkdir -p vendor/rook && tar -xzf "rook-0.2.0-$system.tar.gz" -C vendor/rook --strip-components=1
-vendor/rook/bin/rook setup           # the Roc compiler and packages, into vendor/rook
-vendor/rook/bin/rook new shop        # shop/main.roc and shop/rook.toml
-vendor/rook/bin/rook -C shop dev     # http://127.0.0.1:3000/hello/you
+roc run rook new shop
+cd shop
+roc check
+roc test
+roc build
+roc run rook dev        # http://127.0.0.1:3000/hello/you
 ```
 
-Keep `vendor/rook` out of git and unpack the same release wherever you build.
-`SHA256SUMS` in the release has each download's checksum. On a Mac, fetch it with
-`curl` as above: macOS blocks an unsigned program that a browser downloaded.
-
-Apps build for Linux x86-64 and macOS 11 or later on Apple silicon.
+Commit the generated `vendor/rook` sources with your app. Anyone with the same
+Roc compiler can build it. Run `roc run rook help` for framework commands or
+follow [the quickstart](docs/pages/quickstart.md) to add an order form.
 
 ## Run the examples and the manual
 
@@ -65,7 +70,7 @@ with the URL and a whole program to copy. See
 - [examples/](examples/README.md) holds the gallery apps, small examples, and the tutorial shop and workflow examples the manual walks through.
 - [docs/](docs) holds the manual and the contributor guides; [site/](site) the website.
 - [tests/](tests) and [benchmarks/](benchmarks) hold the framework's suites and measurements.
-- [tools/](tools) holds the [Roc CLI](tools/cli/main.roc), its native Zig helper `rook-helper`, and the starter templates. In a checkout, `rook new NAME` creates `apps/NAME`.
+- [tools/](tools) holds the [Roc app](tools/cli/main.roc), starter templates and repository build tasks.
 
 [Development guide and commands](docs/development.md)
 

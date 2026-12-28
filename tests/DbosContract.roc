@@ -5,22 +5,22 @@ import Tool
 
 DbosContract :: [].{
 	run! : Str => Try({}, Str)
-	run! = |helper| {
+	run! = |repo| {
 		cwd = Env.cwd!() ? |_| "No working directory"
 		root = cwd.display()
 		manifest = "examples/dbos-sdk/workflows.toml"
-		Tool.call!(helper, ["rook", "dbos-codegen", manifest, "--check"])?
+		Tool.call!(repo, ["dbos-codegen", manifest, "--check"])?
 		Check.say!("ok - the example's bindings are current")?
 		web = "${root}/platforms/web"
 		Tool.scratch!(
 			|dir| {
 				fixture = "${dir}/workflows.toml"
 				Tool.write!(fixture, Str.concat(Tool.read!(manifest)?, index_page))?
-				Tool.call!(helper, ["rook", "dbos-codegen", fixture])?
-				Tool.call!(helper, ["rook", "dbos-codegen", fixture, "--check"])?
+				Tool.call!(repo, ["dbos-codegen", fixture])?
+				Tool.call!(repo, ["dbos-codegen", fixture, "--check"])?
 				Check.say!("ok - a record input generates bindings that check as current")?
 				compiles!("the worker registry", "${dir}/worker", "${web}/dbos/linear", ["${root}/scripts/roc", "check"], registry)?
-				compiles!("the client", dir, "${web}/upstream/platform", [helper, "roc", "check"], client)?
+				compiles!("the client", dir, "${web}/upstream/platform", [repo, "roc", "check"], client)?
 				sdk!("${dir}/jobs.rs", "${web}/upstream")?
 				Check.say!("Verified generated scalar and record bindings and rejected incompatible Roc and Rust handlers.")
 			},

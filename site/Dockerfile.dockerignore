@@ -1,10 +1,12 @@
 *
+!LICENSE
 !build.zig
 !build.zig.zon
 !build/
 !toolchain.json
 !.roc-version
 !tools/
+!scripts/roc
 !libraries/
 !platforms/web/dist/
 !platforms/web/package.json
@@ -14,5 +16,3 @@
 **/.zig-cache
 **/__pycache__
 **/*.sqlite*
-# Setup would fetch the platform the rook new templates name; the build uses the vendored archive.
-tools/templates/

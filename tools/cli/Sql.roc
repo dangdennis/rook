@@ -6,8 +6,8 @@ import Files
 import Project
 
 Sql :: [].{
-	check! : Path, Try(Str, [None]), List(Str) => Try({}, Str)
-	check! = |helper, database, paths| {
+	check! : Try(Str, [None]), List(Str) => Try({}, Str)
+	check! = |database, paths| {
 		cwd = Files.cwd!()?
 		roots = if (paths.is_empty()) [Project.load!()?.settings.queries] else paths
 		var $files = Set.empty()
@@ -25,7 +25,7 @@ Sql :: [].{
 				app = Project.load!()?
 				scratch = Env.create_temp_dir_in!(Path.unix(cwd), ".scratch-") ? |_| "Cannot create a temporary database"
 				schema = scratch.join("schema.sqlite").display()
-				result = match app.inspect!(helper, Migrate(schema)) {
+				result = match app.inspect!(Migrate(schema)) {
 					Ok(_) => check_files!(schema, files)
 					Err(reason) => Err(reason)
 				}

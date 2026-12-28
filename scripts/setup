@@ -1,6 +1,6 @@
 #!/bin/sh
 # `mise run setup`: everything the libraries, examples and `mise run check` need:
-# Zig, the Roc compiler, every Roc package, and the rook-helper and rook tools; also
+# Zig, the Roc compiler, all pinned Roc packages and
 # the Entire CLI, which records agent sessions but no check needs.
 #
 # Every download goes through tools that honor HTTPS_PROXY, NO_PROXY and a
@@ -76,8 +76,8 @@ if ! mise install zig; then
 	echo "Installed Zig $zig_version from PyPI in $install"
 fi
 
-# The Roc compiler, every Roc package, then rook-helper and rook into zig-out/bin.
-mise exec -- zig build setup tools
+# The Roc compiler, all pinned Roc packages.
+mise exec -- zig build setup
 
 # Entire: optional, so a machine that cannot reach GitHub's API (mise reads the
 # release there) still finishes setup.

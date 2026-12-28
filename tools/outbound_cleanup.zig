@@ -1,4 +1,4 @@
-//! `rook-helper web-outbound-cleanup STAGE`: whether the prepared native platform
+//! `zig build repo -- web-outbound-cleanup STAGE`: whether the prepared native platform
 //! closes an outbound HTTP response that a Roc callback stops reading.
 //! platforms/web/tests/outbound-cleanup.roc makes `calls` requests, each to a
 //! response that never ends.

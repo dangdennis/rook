@@ -23,7 +23,7 @@ exec_auto_install = false
 not_found_auto_install = false
 
 [tasks.setup]
-description = "Install Zig, the Roc compiler, every Roc package, the rook-helper and rook tools and Entire"
+description = "Install Zig, the Roc compiler, every Roc package, and Entire"
 run = "scripts/setup"
 
 [tasks."setup:platform"]

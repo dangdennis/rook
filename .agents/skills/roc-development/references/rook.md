@@ -2,7 +2,7 @@
 
 These notes apply to the Rook repository: `scripts/roc`, `toolchain.json`,
 `libraries/rook*`, `platforms/`, the manual app in `docs/`, `site/`,
-`examples/`, `tests/` and the `rook new` templates in `tools/templates/`.
+`examples/`, `tests/` and the `roc run rook new` templates in `tools/templates/`.
 Resolve all paths from its current checkout.
 
 ## Toolchain
@@ -17,7 +17,7 @@ Resolve all paths from its current checkout.
 - `platforms/web/` is Rook's native web platform (basic-webserver plus a
   PostgreSQL pool, Argon2id and SQLite journal preservation; Linux x86-64
   and macOS on Apple silicon).
-  Read `platforms/web/README.md`; `zig-out/bin/rook-helper platform` resolves its
+  Read `platforms/web/README.md`; `zig build repo -- platform` resolves its
   pinned package. `platforms/web/upstream/` is vendored upstream source and
   may name older releases; leave it as vendored.
 - `platforms/durable/` holds the DBOS and Temporal worker example
@@ -29,21 +29,18 @@ Resolve all paths from its current checkout.
 
 Commands are `zig build` steps: root ones in `build.zig` (helpers in
 `build/BuildGraph.zig`), project ones in `build/rook.zig`, `build/rook_tests.zig`
-and `build/web.zig`, named `rook/...` and `web/...`. `zig build` alone lists
+and `build/web.zig`, named `rook/...` and `web/...`. `zig build -l` lists
 them, from any directory in the repository. `mise.toml` pins every tool;
 `mise run setup` installs what the libraries need, `mise run check` runs the
 quick checks, `mise run ci` everything a PR must pass to merge, and
 `mise run doctor` lists what is missing (see `CONTRIBUTING.md`). There is no
 Makefile. GitHub's workflows start only by hand.
 
-`zig build tools` installs the Zig helper `rook-helper` (`tools/rook-helper.zig`) in
-`zig-out/bin/` beside the Roc CLI from `tools/cli/`. `rook-helper rook` runs that
-CLI. `rook-helper roc COMMAND APP` runs the compiler
-with the app's pinned packages (`--replace-dep` with SHA-256-checked
-archives and the native Rook web platform);
-`rook-helper build APP OUTPUT [OPTIONS]` builds only when the compiler, options,
-packages or sources changed; `rook-helper pg COMMAND` runs a command against a
-throwaway PostgreSQL (needs a non-root user); `rook-helper port` prints a free port.
+Run `./scripts/roc run tools/cli/main.roc help` from source. `zig build kit-test`
+checks the installable app through `roc install rook` and `roc run rook`.
+Use plain Roc for build, check, test and formatting. Repository-only Zig operations
+run from the build cache with `zig build repo -- COMMAND`. They include the
+pinned package overrides, build stamps for test assets and temporary PostgreSQL.
 Checks over real processes and HTTP are a Roc app built with basic-cli,
 `tests/`.
 
@@ -107,20 +104,20 @@ verified at this pin on Linux x86_64:
   `Json.parse` directly.
 - Roc's package downloader does not use `HTTPS_PROXY`. `zig build setup`
   (which `mise run setup` and every Roc step run) downloads each package the
-  sources name with curl and `roc unbundle`s it into
+  sources name (using curl behind proxies) and runs `roc unbundle` into
   `.cache/roc/packages/<hash>/`, so a `DownloadFailed` means a package was
   added since setup last ran: run `zig build setup`.
 
 ### Verifying Rook changes
 
 For core library changes, run the package check and expectations from the Rook
-root. The rook-helper tool also passes the app's pinned packages with `--replace-dep`
-(the native Rook web platform).
+root. The repository build uses `--replace-dep` to point Roc at the pinned
+native web platform. Installed apps use Roc's package cache directly.
 
 ```sh
-zig build tools
-zig-out/bin/rook-helper roc check libraries/rook/main.roc
-zig-out/bin/rook-helper roc test libraries/rook/main.roc
+zig build setup
+./scripts/roc check libraries/rook/main.roc
+./scripts/roc test libraries/rook/main.roc
 ```
 
 For routing, a useful build probe declares two GET captures with different
@@ -136,4 +133,3 @@ For generator changes, choose the matching `rook/...` step in
 `build/rook.zig` or `build/rook_tests.zig` (`zig build -l` lists them). The starter
 and resource generator exercise different templates. Include a generated
 resource when changing its HTML or JSON route fragments.
-

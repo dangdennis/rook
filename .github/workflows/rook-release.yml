@@ -27,24 +27,25 @@ jobs:
         run: |
           asset=$(jq -er .asset platforms/web/package.json)
           echo "$(jq -er .sha256 platforms/web/package.json)  platforms/web/dist/$asset" | sha256sum -c -
-      - name: Check that the README and the manual download this version
+      - name: Check the release notes and installation instructions
         run: |
           version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
           test -s "docs/changes/$version.md"
           for page in README.md docs/pages/quickstart.md; do
-            grep -qF "/download/v$version/rook-$version-" "$page" || { echo "::error::$page doesn't download $version"; exit 1; }
+            grep -qF "roc install rook" "$page"
+            grep -qF "roc run rook new" "$page"
           done
       - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
         with:
           version: 0.17.0
-      - name: Pack the libraries and the rook command for each system
+      - name: Bundle the Roc app and starter sources
         run: zig build kit
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rook-kit
           path: |
-            zig-out/kit/*.tar.gz
-            zig-out/kit/SHA256SUMS
+            zig-out/kit/*.tar.zst
+            zig-out/kit/bundle
           if-no-files-found: error
   app:
     name: app (${{ matrix.os }})
@@ -65,8 +66,13 @@ jobs:
         with:
           name: rook-kit
           path: kit
-      - name: Create, build and serve an app outside the repository
-        run: ROOK_KIT_PLATFORM="$(ls "$PWD"/platforms/web/dist/*.tar.zst)" scripts/test-kit kit
+      - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
+        with:
+          version: 0.17.0
+      - name: Install with Roc, create an app and test live reload
+        run: |
+          zig build setup
+          scripts/test-kit kit
   publish:
     if: inputs.publish && github.ref_name == github.event.repository.default_branch
     needs: app
@@ -100,9 +106,15 @@ jobs:
       - name: Publish Rook
         run: |
           version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
-          (cd kit && sha256sum -c SHA256SUMS)
-          gh release create "v$version" kit/*.tar.gz kit/SHA256SUMS --target "$GITHUB_SHA" --latest \
-            --title "Rook $version" --notes-file "docs/changes/$version.md"
+          archive=$(cat kit/bundle)
+          test -s "kit/$archive"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$archive"
+          {
+            printf 'Install with Roc %s\n\n```sh\nroc install rook %s\nroc run rook new shop\n```\n\n' "$(cat .roc-version)" "$url"
+            cat "docs/changes/$version.md"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" "kit/$archive" --target "$GITHUB_SHA" --latest \
+            --title "Rook $version" --notes-file "$RUNNER_TEMP/notes.md"
   packages:
     needs: app
     permissions:

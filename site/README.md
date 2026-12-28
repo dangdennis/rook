@@ -80,4 +80,6 @@ copy, run `sqlite3 /data/waitlist.sqlite ".backup /tmp/waitlist.bak"` over
 
 The Docker build context is the repository root, because the site builds
 against the Rook libraries in `libraries/`. `Dockerfile.dockerignore` keeps
-the context to the toolchain pins, the `rook-helper` tool's Zig sources in `tools/`, those libraries, the platform pin, and the site. The build stage installs a SHA-256-verified Zig 0.17.0, builds `rook-helper` with it, and runs `rook-helper setup` and `rook-helper build`. The runtime image needs only the compiled binary.
+the context to the pinned toolchain, repository build scripts, libraries, web
+platform and site. The build stage uses Zig 0.17.0 for setup and then runs
+`roc build`. The runtime image needs only the compiled site.

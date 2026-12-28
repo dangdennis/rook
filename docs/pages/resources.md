@@ -39,11 +39,11 @@ Every route in a feature works the way [HTTP and routing](routing.md) describes:
 
 ## See every route
 
-Inspect the shop from the directory that holds `vendor` and `shop`:
+From the `shop` directory, run
 
 ```sh
-vendor/rook/bin/rook -C shop routes
-vendor/rook/bin/rook -C shop openapi > openapi.json
+roc run rook routes
+roc run rook openapi > openapi.json
 ```
 
 The routes command prints a table including `GET /orders`. The second writes JSON to `openapi.json` in that directory.
@@ -58,7 +58,7 @@ Handlers get a record with `params`, `request` and `context`; start-up returns `
 
 ## Choose the smallest layout that works
 
-Start with a handler in `main.roc`. Generate a resource once it needs an ID, validation, links, views or storage. That gives you one Roc file and one migration. When the HTTP layer and storage need to change independently, run `rook generate Invoice --layout context` from the generated app. This writes `Invoices.roc` for the HTTP interface and domain types, `InvoicesStore.roc` for the database, and a migration, so other features can call the domain without depending on its handlers. There's no directory magic and no mandatory layering; move functions when they gain a second caller.
+Start with a handler in `main.roc`. Generate a resource once it needs an ID, validation, links, views or storage. That gives you one Roc file and one migration. When the HTTP layer and storage need to change independently, run `roc run rook generate Invoice --layout context` from the generated app. This writes `Invoices.roc` for the HTTP interface and domain types, `InvoicesStore.roc` for the database, and a migration, so other features can call the domain without depending on its handlers. There's no directory magic and no mandatory layering; move functions when they gain a second caller.
 
 Annotate the row type you expect and Roc type-checks every caller. Column names and runtime types still need a test against both migrated databases.
 

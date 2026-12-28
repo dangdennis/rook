@@ -7,11 +7,9 @@ const Step = Build.Step;
 const BuildGraph = @This();
 
 b: *Build,
-/// tools/rook-helper.zig, built for this machine.
+/// Only executed from the Zig cache.
 tool: *Step.Compile,
-/// The installed pair. Only callers of `rook-helper rook` need the Roc executable.
-tools: *Step,
-/// `rook-helper setup`: installs the pinned compiler and caches the Roc packages
+/// `zig build setup`: installs the pinned compiler and caches the Roc packages
 /// the sources name, each only when it is missing.
 setup: *Step.Run,
 is_mac: bool,
@@ -75,22 +73,20 @@ pub fn after(r: *BuildGraph, step: *Step, dependency: *Step) *Step {
     return step;
 }
 
-/// Pass the installed helper so it can find its sibling Roc executable.
+/// Use an absolute path even when the command changes directories.
 pub fn addToolArg(r: *BuildGraph, command: *Step.Run) void {
-    command.addFileArg2(.{ .relative = .{ .base = .install_bin, .sub_path = "rook-helper" } }, .{ .make_absolute = true });
-    command.step.dependOn(r.tools);
+    command.addArtifactArg2(r.tool, .{ .make_absolute = true });
 }
 
-/// `rook-helper ARGS` from the repository root, after setup.
+pub fn framework(r: *BuildGraph, args: []const []const u8) *Step.Run {
+    const cmd = r.run(&.{ "./scripts/roc", "run", "tools/cli/main.roc" });
+    cmd.addArgs(args);
+    cmd.step.dependOn(&r.setup.step);
+    return cmd;
+}
+
+/// Run a repository operation from the repository root, after setup.
 pub fn runTool(r: *BuildGraph, args: []const []const u8) *Step.Run {
-    if (args.len > 0 and std.mem.eql(u8, args[0], "rook")) {
-        const cli = Step.Run.create(r.b, "rook");
-        cli.setCwd(r.b.path("."));
-        cli.addFileArg(.{ .relative = .{ .base = .install_bin, .sub_path = "rook" } });
-        cli.addArgs(args[1..]);
-        cli.step.dependOn(r.tools);
-        return cli;
-    }
     const command = r.toolRun(args);
     command.step.dependOn(&r.setup.step);
     return command;
@@ -115,7 +111,7 @@ pub fn buildApp(r: *BuildGraph, source: []const u8, output: []const u8, options:
     if (r.apps.get(output)) |step| return step;
     const command = if (r.b.graph.environ_map.get("ROOK_PARALLEL_BUILDS") != null) parallel: {
         const run_app = r.captured();
-        run_app.addArtifactArg(r.tool);
+        r.addToolArg(run_app);
         run_app.addArgs(&.{ "build", source, output });
         run_app.step.dependOn(&r.setup.step);
         break :parallel run_app;
@@ -133,7 +129,7 @@ pub fn runIn(r: *BuildGraph, dir: []const u8, argv: []const []const u8) *Step.Ru
     return command;
 }
 
-/// `argv` run from `dir` against a throwaway PostgreSQL cluster (`rook-helper pg`).
+/// `argv` run from `dir` against a throwaway PostgreSQL cluster (`zig build repo -- pg`).
 pub fn pg(r: *BuildGraph, dir: []const u8, argv: []const []const u8) *Step.Run {
     const command = r.runTool(&.{"pg"});
     command.setCwd(r.b.path(dir));

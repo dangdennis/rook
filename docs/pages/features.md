@@ -4,13 +4,13 @@ Add a form that saves an order and redirects to its detail page. Keep the shop r
 
 ## Generate the feature
 
-In a second terminal, from the directory that holds `vendor` and `shop`:
+In a second terminal, from the `shop` directory, run
 
 ```sh
-vendor/rook/bin/rook -C shop generate Order --json --write-access public
+roc run rook generate Order --json --write-access public
 ```
 
-It writes `shop/Orders.roc` and a numbered migration in `shop/migrations/`, and adds both to `shop/main.roc`. The running `rook dev` notices the change and rebuilds. When it says `Listening on` again, the shop has an order form and a SQLite database.
+It writes `shop/Orders.roc` and a numbered migration in `shop/migrations/`, and adds both to `shop/main.roc`. The running `roc run rook dev` notices the change and rebuilds. When it says `Listening on` again, the shop has an order form and a SQLite database.
 
 `--write-access public` lets anyone who can reach the app create orders. That's fine while it listens only on your machine. Give a real app its own write policy, and don't expose this one to the internet.
 

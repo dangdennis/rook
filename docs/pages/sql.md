@@ -7,7 +7,7 @@ The shop stores your orders in a SQLite file. Restart the app and read the same 
 Stop the shop with Ctrl+C, then run the same command again:
 
 ```sh
-vendor/rook/bin/rook -C shop dev
+roc run rook dev
 ```
 
 Reopen [http://127.0.0.1:3000/api/orders/first](http://127.0.0.1:3000/api/orders/first), substituting your ID if you used a different one. The order is still there. The app creates `shop/shop.sqlite` on its first run and reuses it when it restarts.

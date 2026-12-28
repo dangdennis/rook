@@ -137,4 +137,4 @@ reserve! = |db, sku| SQLite.transaction_with!(db, |e| Database(e), |tx| {
 })
 ```
 
-Use `rook sql check --database dev.sqlite queries/` for read-only preparation against an existing SQLite schema. To use a disposable database, call `Migrate.inspect!(migrations)?` in the app's `config!`, add `"migrate"` to `app.inspect` in `rook.toml` and omit `--database`.
+Use `roc run rook sql check --database dev.sqlite queries/` for read-only preparation against an existing SQLite schema. To use a disposable database, call `Migrate.inspect!(migrations)?` in the app's `config!`, add `"migrate"` to `app.inspect` in `rook.toml` and omit `--database`.

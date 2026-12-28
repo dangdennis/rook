@@ -12,10 +12,9 @@ also need `curl`, `tar`, and native build tools.
 
 Commands are `zig build` steps, defined in [`build.zig`](../build.zig) and in
 [`build/`](../build) (`rook.zig`, `rook_tests.zig`, `web.zig`). Run
-`zig build` from anywhere in the repository; with no step it lists every
-command. `mise run check` runs the quick checks, and `mise run ci` every check
+`zig build` to bundle the Roc app or `zig build -l` to list the steps. `mise run check` runs the quick checks, and `mise run ci` every check
 this machine supports, which is what a pull request must pass to merge.
-Every step that compiles Roc first runs `zig build setup`, which installs the
+Steps that build apps or check the repository first run `zig build setup`, which installs the
 pinned compiler into `.tools/` and caches every Roc package in
 `.cache/roc/packages`, each only once.
 
@@ -23,6 +22,16 @@ pinned compiler into `.tools/` and caches every Roc package in
 zig build setup
 zig build rook/dev     # the manual on http://127.0.0.1:8000
 ```
+
+## Work on the Rook commands
+
+Use `./scripts/roc run tools/cli/main.roc help` to try changes from source.
+Run `scripts/kit --install` to install the checkout as `rook` with the pinned
+compiler. Then run `./scripts/roc run rook help`. For a release installation
+with a system Roc, follow the [quickstart](pages/quickstart.md). A shorthand
+is scoped to the installing compiler version. Roc refuses to replace an
+existing name from a different URL. Use `zig build kit-test` to test repeated
+builds without touching your installation.
 
 ## Everyday commands
 
@@ -45,8 +54,10 @@ to stream their output as they run.
 | `zig build test` | Run the libraries' inline Roc `expect` tests |
 | `zig build fmt` | Format Roc sources |
 | `zig build fmt-check` | Check formatting |
-| `zig build tools` | Install `rook-helper` and `rook` (pinned packages, cached builds, throwaway PostgreSQL) into `zig-out/bin/` |
-| `zig build kit` | Pack the libraries and the `rook` command for each system into `zig-out/kit/`, as a release ships them |
+| `./scripts/roc run tools/cli/main.roc help` | Run the framework commands from source without installing a shorthand |
+| `zig build kit` | Bundle the Rook app and starter sources into `zig-out/kit/` |
+| `zig build kit-test` | Install the local bundle in a temporary Roc home, generate an app and exercise live reload |
+| `zig build repo -- platform` | Resolve the pinned web host using the private repository build tasks |
 | `zig build packages` | Bundle each library that needs no platform into `zig-out/packages/`, to import by URL |
 | `zig build packages-test` | Test each of those from its archive, and run its example from `examples/packages` |
 | `zig build stripe/generate` | Rewrite the Stripe package's resource modules from Stripe's pinned OpenAPI spec |
@@ -86,7 +97,7 @@ Platform/package release URLs include their content hashes:
 - [Compiler nightly](https://github.com/roc-lang/nightlies/releases/tag/nightly-2026-12-26-fe36e5c)
 
 `zig build setup` downloads the platform bundles and their transitive
-dependencies with curl (which, unlike the compiler, honors `HTTPS_PROXY`), and
+dependencies, using curl for proxies and custom CA bundles. Then
 `roc unbundle` checks each against the hash in its URL. Later runs reuse the
 cache.
 

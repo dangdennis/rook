@@ -543,18 +543,18 @@ pub fn generate(repo: Repo, manifest: []const u8, check: bool) Problem!void {
     }
 }
 
-/// `rook-helper rook dbos-codegen MANIFEST [--check]`.
+/// `zig build repo -- dbos-codegen MANIFEST [--check]`.
 pub fn codegen(repo: Repo, manifest: []const u8, check: bool) void {
     generate(repo, manifest, check) catch std.process.exit(1);
 }
 
-/// `rook-helper rook dbos-worker [--test]`: build examples/dbos-sdk's Roc handlers and
+/// `zig build repo -- dbos-worker [--test]`: build examples/dbos-sdk's Roc handlers and
 /// link them into the native platform's SDK worker example; with --test, also
 /// build and run its protocol tests.
 pub fn worker(repo: Repo, run_tests: bool) void {
     const upstream = repo.path(&.{ "platforms", "web", "upstream" });
     if (!repo.exists(std.fs.path.join(repo.arena, &.{ upstream, "examples", "rook_dbos_worker.rs" }) catch oom()))
-        fail("Run this in a stage prepared with `rook-helper web-prepare STAGE --dbos`.", .{});
+        fail("Run this in a stage prepared with `zig build repo -- web-prepare STAGE --dbos`.", .{});
     const example = repo.path(&.{ "examples", "dbos-sdk" });
     const manifest = std.fs.path.join(repo.arena, &.{ example, "workflows.toml" }) catch oom();
     generate(repo, manifest, true) catch std.process.exit(1);

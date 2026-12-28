@@ -13,7 +13,7 @@ const Repo = @import("repo.zig");
 const fail = Repo.fail;
 const oom = Repo.oom;
 
-/// The directories whose .roc files and shell scripts name packages; apps/ holds what `rook new` creates.
+/// The directories whose .roc files and shell scripts name packages; apps/ holds what `roc run rook new` creates.
 const source_dirs = [_][]const u8{ "apps", "benchmarks", "docs", "examples", "libraries", "platforms", "site", "tests", "tools" };
 
 const suffix = ".tar.zst";
@@ -24,7 +24,7 @@ pub fn cache(repo: Repo) []const u8 {
     return repo.path(&.{ ".cache", "roc", "packages" });
 }
 
-/// `rook-helper setup`'s last part: fetch what is missing, print what was fetched.
+/// `zig build setup`'s last part: fetch what is missing, print what was fetched.
 pub fn fetchAll(repo: Repo) void {
     const root = cache(repo);
     std.Io.Dir.cwd().createDirPath(repo.io, root) catch |err| fail("Cannot create {s}: {t}", .{ root, err });

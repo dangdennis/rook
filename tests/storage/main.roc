@@ -116,14 +116,14 @@ snapshot! = |{ db, writer }| {
 }
 
 ## Runs `check!` on a migrated PostgreSQL when the suite runs under
-## `rook-helper pg` (which sets PGHOST), and fails otherwise unless
+## `zig build repo -- pg` (which sets PGHOST), and fails otherwise unless
 ## ROOK_STORAGE_SQLITE_ONLY is set, so that a skipped run cannot look green.
 postgres! = |check!| {
 	if Env.var_str!("PGHOST").is_err() {
 		return if Env.var_str!("ROOK_STORAGE_SQLITE_ONLY").is_ok() {
 			Ok({})
 		} else {
-			Err("no PostgreSQL: run under `rook-helper pg`, or set ROOK_STORAGE_SQLITE_ONLY")
+			Err("no PostgreSQL: run under `zig build repo -- pg`, or set ROOK_STORAGE_SQLITE_ONLY")
 		}
 	}
 	db = Postgres.open(Duration.seconds(5)) ? |_| "invalid deadline"

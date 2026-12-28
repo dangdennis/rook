@@ -10,11 +10,14 @@ mise run setup
 ```
 
 Setup installs Zig 0.17, the pinned Roc compiler, every Roc package the
-sources use, the `rook-helper` and `rook` tools in `zig-out/bin`, and the
+sources use, and the
 [Entire](#agent-sessions-with-entire) CLI. Every
 version is pinned: tools in [`mise.toml`](mise.toml), the Roc compiler in
 [`toolchain.json`](toolchain.json), and each Roc package by the hash in its
 URL. Once setup has run, building and testing Roc code needs no network.
+Use `./scripts/roc run tools/cli/main.roc help` to run the source app.
+`zig build kit-test` exercises `roc install rook` and `roc run rook` in an
+isolated install directory.
 
 Working on a heavier area? Add its tools:
 
@@ -52,7 +55,7 @@ mise run doctor
 ```
 
 It lists each tool with the version found, the version wanted, and the
-command that fixes it. (`rook doctor` is different: it checks a Rook app.)
+command that fixes it. (`roc run rook doctor` is different: it checks a Rook app.)
 
 ## Behind a proxy
 

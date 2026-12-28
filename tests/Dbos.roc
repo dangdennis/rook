@@ -158,7 +158,7 @@ wait_exit! = |child, seconds| {
 status! = |id| system!("SELECT status FROM dbos.workflow_status WHERE workflow_uuid = '${id}'")
 
 system! = |sql| {
-	url = Env.var_str!("DBOS_SYSTEM_DATABASE_URL") ? |_| "Set DBOS_SYSTEM_DATABASE_URL, as rook-helper pg does"
+	url = Env.var_str!("DBOS_SYSTEM_DATABASE_URL") ? |_| "Set DBOS_SYSTEM_DATABASE_URL, as zig build repo -- pg does"
 	Psql.query_at!(url, sql)
 }
 

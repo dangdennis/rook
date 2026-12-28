@@ -6,6 +6,12 @@ import pf.Random
 
 Tool :: [].{
 
+	framework! : List(Str), Str => Try({ ok : Bool, stdout : Str, stderr : Str, output : Str }, Str)
+	framework! = |args, input| {
+		root = if (exists!("tools/cli/main.roc")) "." else ".."
+		run!("${root}/scripts/roc", ["run", "${root}/tools/cli/main.roc"].concat(args), input)
+	}
+
 	call! : Str, List(Str) => Try({}, Str)
 	call! = |program, args|
 		Cmd.new(OsStr.from_str(program))

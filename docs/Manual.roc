@@ -150,7 +150,7 @@ Manual :: [].{
 								brand,
 								Html.button([Attr.class("search-trigger"), Attr.flag("data-open-search"), Attr.type_("button")], [Html.span([], [Html.text("Search")]), Html.element("kbd", [], [Html.text("Ctrl K")])]),
 								Html.nav([Attr.aria("label", "Documentation")], groups),
-								Html.p([Attr.class("sidebar-foot")], [Html.text("Rook for Roc 0.1.0")]),
+								Html.p([Attr.class("sidebar-foot")], [Html.text("Rook for Roc nightly")]),
 							],
 						),
 						Html.main(
@@ -163,7 +163,7 @@ Manual :: [].{
 									Html.div(
 										[Attr.class("cards")],
 										[
-											card("/guide/quickstart.html", "Run your first app", "Download Rook, create an app and send it a request."),
+											card("/guide/quickstart.html", "Run your first app", "Install Rook with Roc, create an app and send it a request."),
 											card("/guide/features.html", "Create your first order", "Follow a form from the browser to the database."),
 										],
 									),

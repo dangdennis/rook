@@ -10,7 +10,7 @@ mise run setup
 ```
 
 Setup installs Zig 0.17, the pinned Roc compiler, every Roc package the
-sources use, the `rocky` and `rook` tools in `zig-out/bin`, and the
+sources use, the `rook-helper` and `rook` tools in `zig-out/bin`, and the
 [Entire](#agent-sessions-with-entire) CLI. Every
 version is pinned: tools in [`mise.toml`](mise.toml), the Roc compiler in
 [`toolchain.json`](toolchain.json), and each Roc package by the hash in its

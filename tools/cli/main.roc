@@ -43,7 +43,7 @@ run! = |args| {
 		_ => words
 	}
 	action = Command.parse(command)?
-	helper = rocky!()?
+	helper = helper_path!()?
 	unix = match System.target!().os() {
 		Linux(os) => os.unix()
 		MacOS(os) => os.unix()
@@ -114,12 +114,12 @@ stdin! = || {
 }
 
 exec! : System.Unix, Path, List(Str) => Try(I32, Str)
-exec! = |unix, helper, argv| Cmd.exec!(unix, helper, argv.map(OsStr.from_str)).map_err(|_| "Cannot run ${helper.display()}. Keep rook and rocky together.")
+exec! = |unix, helper, argv| Cmd.exec!(unix, helper, argv.map(OsStr.from_str)).map_err(|_| "Cannot run ${helper.display()}. Keep rook and rook-helper together.")
 
 # Never resolve the native helper from PATH or the app's working directory.
-rocky! : () => Try(Path, Str)
-rocky! = || {
+helper_path! : () => Try(Path, Str)
+helper_path! = || {
 	exe = Env.exe_path!() ? |_| "Cannot locate rook"
 	bin = exe.parent() ? |_| "Cannot locate the Rook bin directory"
-	Ok(bin.join("rocky"))
+	Ok(bin.join("rook-helper"))
 }

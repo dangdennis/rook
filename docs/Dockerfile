@@ -20,7 +20,7 @@ COPY build.zig build.zig.zon toolchain.json .roc-version ./
 COPY build build
 COPY tools tools
 # Bootstrap the pinned compiler with the native build helper.
-RUN /opt/zig/zig build rocky && ./zig-out/bin/rocky setup
+RUN /opt/zig/zig build rook-helper && ./zig-out/bin/rook-helper setup
 # Railway rejects bind mounts, so copy the build inputs. Dockerfile.dockerignore limits the context.
 COPY libraries/rook libraries/rook
 COPY libraries/rook-log libraries/rook-log
@@ -28,7 +28,7 @@ COPY libraries/rook-server libraries/rook-server
 COPY platforms/web/dist platforms/web/dist
 COPY platforms/web/package.json platforms/web/package.json
 COPY docs docs
-RUN ./zig-out/bin/rocky build docs/main.roc /tmp/manual --opt=speed \
+RUN ./zig-out/bin/rook-helper build docs/main.roc /tmp/manual --opt=speed \
  && docs/export.sh /tmp/manual /site \
  && test -s /site/index.html && test -s /site/_headers
 

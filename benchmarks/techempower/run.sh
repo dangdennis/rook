@@ -3,7 +3,7 @@
 set -eu
 dir=benchmarks/techempower
 if [ "$#" = 0 ]; then
-    tool=zig-out/bin/rocky
+    tool=zig-out/bin/rook-helper
     mkdir -p .build
     "$tool" build "$dir/main.roc" .build/tfb --opt=speed >&2
     exec "$tool" pg sh "$dir/run.sh" --cluster
@@ -29,7 +29,7 @@ INSERT INTO fortune (id, message) VALUES
 (12, 'フレームワークのベンチマーク');
 SQL
 export ROOK_PORT
-ROOK_PORT=$(zig-out/bin/rocky port)
+ROOK_PORT=$(zig-out/bin/rook-helper port)
 base=http://127.0.0.1:$ROOK_PORT
 .build/tfb > .build/tfb.log 2>&1 &
 server=$!

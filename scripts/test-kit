@@ -24,7 +24,7 @@ tar -xzf "$archive" -C vendor
 mv vendor/rook-* vendor/rook
 rook="$work/vendor/rook/bin/rook"
 "$rook" help generate | grep -q -- '--scope owner'
-"$work/vendor/rook/bin/rocky" rook help all | grep -q 'Repository commands'
+"$work/vendor/rook/bin/rook-helper" rook help all | grep -q 'Repository commands'
 # The release holding a new platform archive may not be published yet.
 if [ -n "${ROOK_KIT_PLATFORM:-}" ]; then
 	mkdir -p vendor/rook/platforms/web/dist

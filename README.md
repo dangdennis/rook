@@ -65,7 +65,7 @@ with the URL and a whole program to copy. See
 - [examples/](examples/README.md) holds the gallery apps, small examples, and the tutorial shop and workflow examples the manual walks through.
 - [docs/](docs) holds the manual and the contributor guides; [site/](site) the website.
 - [tests/](tests) and [benchmarks/](benchmarks) hold the framework's suites and measurements.
-- [tools/](tools) holds the [Roc CLI](tools/cli/main.roc), its native Zig helper `rocky`, and the starter templates. In a checkout, `rook new NAME` creates `apps/NAME`.
+- [tools/](tools) holds the [Roc CLI](tools/cli/main.roc), its native Zig helper `rook-helper`, and the starter templates. In a checkout, `rook new NAME` creates `apps/NAME`.
 
 [Development guide and commands](docs/development.md)
 

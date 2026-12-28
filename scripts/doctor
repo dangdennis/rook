@@ -62,8 +62,8 @@ if [ "$missing" -eq 0 ]; then packages="$needed cached"; fi
 row check "roc packages" "$packages" "" "mise run setup ($missing of $needed not cached)"
 
 tools=""
-if [ -x zig-out/bin/rocky ] && [ -x zig-out/bin/rook ]; then tools=built; fi
-row check "rocky, rook" "$tools" "" "mise run setup"
+if [ -x zig-out/bin/rook-helper ] && [ -x zig-out/bin/rook ]; then tools=built; fi
+row check "rook-helper, rook" "$tools" "" "mise run setup"
 
 row platform rust "$(found rustc --version)" "$(wanted rust)" "mise run setup:platform"
 row platform protoc "$(found protoc --version)" "$(wanted protoc)" "mise run setup:platform"

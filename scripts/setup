@@ -1,6 +1,6 @@
 #!/bin/sh
 # `mise run setup`: everything the libraries, examples and `mise run check` need:
-# Zig, the Roc compiler, every Roc package, and the rocky and rook tools; also
+# Zig, the Roc compiler, every Roc package, and the rook-helper and rook tools; also
 # the Entire CLI, which records agent sessions but no check needs.
 #
 # Every download goes through tools that honor HTTPS_PROXY, NO_PROXY and a
@@ -50,7 +50,7 @@ if ! mise install zig; then
 		;;
 	esac
 	# Outside the checkout: mise's link is for the whole machine.
-	install="${XDG_DATA_HOME:-$HOME/.local/share}/rocky/zig-$zig_version"
+	install="${XDG_DATA_HOME:-$HOME/.local/share}/rook/zig-$zig_version"
 	scratch=$(mktemp -d)
 	trap 'rm -rf "$scratch"' EXIT
 	curl --fail --silent --show-error --location --retry 3 \
@@ -76,7 +76,7 @@ if ! mise install zig; then
 	echo "Installed Zig $zig_version from PyPI in $install"
 fi
 
-# The Roc compiler, every Roc package, then rocky and rook into zig-out/bin.
+# The Roc compiler, every Roc package, then rook-helper and rook into zig-out/bin.
 mise exec -- zig build setup tools
 
 # Entire: optional, so a machine that cannot reach GitHub's API (mise reads the

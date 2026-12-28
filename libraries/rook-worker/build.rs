@@ -16,7 +16,7 @@ pub fn link(root: &str, workflow: &str) {
     );
     println!("cargo:rerun-if-changed={}", root.join(workflow).display());
     let ok = Command::new(
-        env::var_os("ROCKY_ROC")
+        env::var_os("ROOK_ROC")
             .map(PathBuf::from)
             .unwrap_or_else(|| root.join("scripts/roc")),
     )

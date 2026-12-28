@@ -5,7 +5,7 @@ One Roc binary serves HTTP and works its own jobs on SQLite with [rook-jobs](../
 From the Rook root, run `zig build tools rook/setup`, then:
 
 ```sh
-zig-out/bin/rocky build examples/order-workflow/main.roc /tmp/orders
+zig-out/bin/rook-helper build examples/order-workflow/main.roc /tmp/orders
 export ROOK_DB="$PWD/orders.sqlite"
 export ROOK_WRITE_TOKEN="$(openssl rand -hex 32)"
 /tmp/orders                         # loopback port 8000

@@ -3,7 +3,7 @@ import Tool
 
 Sql :: [].{
 	run! : Str => Try({}, Str)
-	run! = |rocky| {
+	run! = |helper| {
 		Tool.call!(".build/checked-sql-tests", [])?
 		source = Tool.read!("tests/sql/main.roc")?
 		Check.that!("the test app can call a probe", source.contains(entry), "")?
@@ -15,7 +15,7 @@ Sql :: [].{
 				probe = "${dir}/main.roc"
 				check! = |text| {
 					Tool.write!(probe, text)?
-					result = Tool.run!(rocky, ["roc", "check", probe, "--no-cache"], "")?
+					result = Tool.run!(helper, ["roc", "check", probe, "--no-cache"], "")?
 					Ok((result.ok, squash(result.output)))
 				}
 				with_probe = |result, query| "${source.replace_each(entry, "\t_ = probe!(db)\n${entry}")}\nprobe! : Db => Try(${result}, Sqlite.QueryError)\nprobe! = |db| db.${query}\n"

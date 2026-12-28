@@ -6,7 +6,7 @@
 const std = @import("std");
 const Build = std.Build;
 const Step = Build.Step;
-const Rocky = @import("build/Rocky.zig");
+const BuildGraph = @import("build/BuildGraph.zig");
 
 /// Every owning root `check` type-checks.
 const check_roots = [_][]const u8{
@@ -69,12 +69,12 @@ const kit_targets = [_]struct { name: []const u8, roc: []const u8, query: std.Ta
     .{ .name = "macos-arm64", .roc = "arm64mac", .query = .{ .cpu_arch = .aarch64, .os_tag = .macos, .os_version_min = .{ .semver = .{ .major = 11, .minor = 0, .patch = 0 } } } },
 };
 
-/// tools/rocky.zig built for `target`.
+/// tools/rook-helper.zig built for `target`.
 fn addTool(b: *Build, target: Build.ResolvedTarget) *Step.Compile {
     const tool = b.addExecutable(.{
-        .name = "rocky",
+        .name = "rook-helper",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/rocky.zig"),
+            .root_source_file = b.path("tools/rook-helper.zig"),
             .target = target,
             .optimize = .ReleaseSafe,
             .link_libc = true,
@@ -84,17 +84,17 @@ fn addTool(b: *Build, target: Build.ResolvedTarget) *Step.Compile {
 }
 
 pub fn build(b: *Build) void {
-    // Steps depend on PATH and ROCKY_PARALLEL_BUILDS, which Zig's cache of this
+    // Steps depend on PATH and ROOK_PARALLEL_BUILDS, which Zig's cache of this
     // function's result ignores.
     b.graph.poisonCache();
     const tool = addTool(b, b.graph.host);
     const tool_tests = b.addTest(.{ .root_module = tool.root_module });
 
     const host = b.graph.host.result;
-    var r: Rocky = .{
+    var r: BuildGraph = .{
         .b = b,
         .tool = tool,
-        .tools = b.step("tools", "Install rocky and rook into zig-out/bin"),
+        .tools = b.step("tools", "Install rook-helper and rook into zig-out/bin"),
         .setup = undefined,
         .is_mac = host.os.tag == .macos,
         .is_linux_x64 = host.os.tag == .linux and host.cpu.arch == .x86_64,
@@ -111,10 +111,10 @@ pub fn build(b: *Build) void {
     r.top("setup", "Install the pinned Roc compiler locally", &.{&r.setup.step});
     const tools_test = &b.addRunArtifact(tool_tests).step;
     r.top("tools-test", "Run the unit tests of the Zig build helpers in tools/", &.{tools_test});
-    // Bootstrap with just rocky. Container builds only need this part.
-    const install_rocky = &b.addInstallArtifact(tool, .{}).step;
-    r.top("rocky", "Install the native build helper", &.{install_rocky});
-    r.tools.dependOn(install_rocky);
+    // Bootstrap with just rook-helper. Container builds only need this part.
+    const install_helper = &b.addInstallArtifact(tool, .{}).step;
+    r.top("rook-helper", "Install the native build helper", &.{install_helper});
+    r.tools.dependOn(install_helper);
     const cli = r.buildApp("tools/cli/main.roc", ".build/rook", &.{"--opt=speed"});
     r.tools.dependOn(r.after(&b.addInstallBinFile(b.path(".build/rook"), "rook").step, cli));
 
@@ -123,7 +123,7 @@ pub fn build(b: *Build) void {
     for (kit_targets) |target| {
         const program = addTool(b, b.resolveTargetQuery(target.query));
         program.root_module.strip = true;
-        kit.dependOn(&b.addInstallFile(program.getEmittedBin(), b.fmt("kit/{s}/rocky", .{target.name})).step);
+        kit.dependOn(&b.addInstallFile(program.getEmittedBin(), b.fmt("kit/{s}/rook-helper", .{target.name})).step);
         const output = b.fmt(".build/rook-{s}", .{target.name});
         const build_cli = r.buildApp("tools/cli/main.roc", output, &.{ "--opt=speed", b.fmt("--target={s}", .{target.roc}) });
         kit.dependOn(r.after(&b.addInstallFile(b.path(output), b.fmt("kit/{s}/rook", .{target.name})).step, build_cli));

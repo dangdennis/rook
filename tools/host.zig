@@ -152,7 +152,7 @@ pub fn build(repo: Repo, upstream: []const u8, target: Target) void {
 
     var environ = repo.environ.clone(repo.arena) catch oom();
     if (repo.which("zig") != null) {
-        const self = std.process.executablePathAlloc(repo.io, repo.arena) catch |err| fail("Cannot find rocky's own path: {t}", .{err});
+        const self = std.process.executablePathAlloc(repo.io, repo.arena) catch |err| fail("Cannot find rook-helper's own path: {t}", .{err});
         const ar = llvmTool(repo, upstream, "llvm-ar");
         for ([_][2][]const u8{
             .{ "CC", linkTool(repo, upstream, "zig-cc", self) },
@@ -213,7 +213,7 @@ fn llvmTool(repo: Repo, upstream: []const u8, name: []const u8) []const u8 {
     return path;
 }
 
-/// `rocky` run as `zig-cc` (the CC that `build` links to it): Zig's C compiler
+/// `rook-helper` run as `zig-cc` (the CC that `build` links to it): Zig's C compiler
 /// as Cargo's cross compiler. cc-rs passes Rust's target triple, which Zig
 /// does not understand, so this gives Zig ZIG_CC_TARGET's instead, and turns
 /// off the debug info zig cc emits by default unless cc-rs asks for it.

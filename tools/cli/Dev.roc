@@ -12,9 +12,11 @@ import Project
 
 Dev :: [].{
 	run! : Project, System.Unix => Try(I32, Str)
-	run! = |app, unix| {
+	run! = |initial, unix| {
 		Signal.catch!([Interrupt, Terminate(unix)]) ? |_| "Cannot catch shutdown signals"
+		var $app = initial
 		var $previous = Err(FirstBuild)
+		manifest = Path.unix(initial.dir).join("rook.toml")
 		var $server = Err(Stopped)
 		while True {
 			signals = Signal.poll!()
@@ -22,17 +24,20 @@ Dev :: [].{
 				stop!($server)
 				return Ok(if (signals.contains(Interrupt)) 130 else 0)
 			}
-			current = snapshot!(app)
+			current = (stamp!(manifest), snapshot!($app))
 			if Ok(current) != $previous {
 				$previous = Ok(current)
-				_ = Stdout.line!("Building ${app.entry}")
-				match app.build!(Development) {
+				match Project.load!() {
 					Err(reason) => {
-						_ = Stderr.line!("Build failed. ${reason} Waiting for edits.")
+						_ = Stderr.line!("Cannot reload project. ${reason} Waiting for edits.")
 					}
-					Ok(binary) => {
-						stop!($server)
-						$server = start!(app, binary)
+					Ok(app) => {
+						# Take the baseline for new watch roots before starting a slow build.
+						if app.settings.watch != $app.settings.watch {
+							$previous = Ok((current.0, snapshot!(app)))
+						}
+						$app = app
+						$server = rebuild!(app, $server)
 					}
 				}
 			}
@@ -49,25 +54,52 @@ extensions = [".roc", ".sql", ".css", ".js", ".html", ".svg"]
 
 skipped = [".rook", ".git", "build", ".build", ".cache", ".zig-cache", "zig-out", "vendor"]
 
-# Compare metadata only. Directory enumeration order may change between polls.
-snapshot! : Project => List((Str, U64, I128))
+ignore = |name| skipped.contains(name) or name.starts_with(".scratch-") or name == ".rook-generate.lock"
+
+Stamp : Try((U64, I128), [Unavailable])
+
+stamp! : Path => Stamp
+stamp! = |file| {
+	when = file.time_modified!() ? |_| Unavailable
+	size = file.size_in_bytes!() ? |_| Unavailable
+	Ok((size, when.to_nanos_since_epoch()))
+}
+
+# A file can appear in several watch roots. Compare by path so enumeration
+# order doesn't matter and each file's metadata is read only once.
+snapshot! : Project => Dict(Str, Stamp)
 snapshot! = |app| {
-	var $entries = []
+	var $entries = Dict.empty()
 	for folder in app.settings.watch {
-		paths = Files.walk!(Files.resolve(app.dir, folder), extensions, skipped) ?? []
+		paths = Files.walk_except!(Files.resolve(app.dir, folder), extensions, ignore) ?? []
 		for path in paths {
-			if extensions.any(|ext| path.ends_with(ext)) {
-				file = Path.unix(path)
-				when = file.time_modified!().map_ok(|stamp| stamp.to_nanos_since_epoch()) ?? 0
-				size = file.size_in_bytes!() ?? 0
-				$entries = $entries.append((path, size, when))
+			if !$entries.contains(path) {
+				$entries = $entries.insert(path, stamp!(Path.unix(path)))
 			}
 		}
 	}
-	$entries.sort_with(|(a, _, _), (b, _, _)| Files.order(a, b))
+	$entries
 }
 
+expect ignore(".scratch-a7") and ignore(".rook-generate.lock") and ignore("vendor")
+expect !ignore("src") and !ignore(".scratchpad")
+
 Server : Try(Cmd.Child, [Stopped])
+
+rebuild! : Project, Server => Server
+rebuild! = |app, server| {
+	_ = Stdout.line!("Building ${app.entry}")
+	match app.build!(Development) {
+		Err(reason) => {
+			_ = Stderr.line!("Build failed. ${reason} Waiting for edits.")
+			server
+		}
+		Ok(binary) => {
+			stop!(server)
+			start!(app, binary)
+		}
+	}
+}
 
 start! : Project, Str => Server
 start! = |app, binary| {

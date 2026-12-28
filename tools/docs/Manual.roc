@@ -28,7 +28,7 @@ publish! = |root, stage, harness, manual| {
 	if (last != "Checked ${pages} manual pages." or !U64.from_str(pages).is_ok()) return Err("Unexpected harness output: ${last}")
 
 	dest = root.join("dist")
-	files = Files.walk!(stage.display(), [""], [])?
+	files = Files.walk!(stage.display(), [""])?
 	for file in files.sort_with(Files.order) {
 		out = dest.join(file.drop_prefix("${stage.display()}/"))
 		dir = out.parent() ? |_| "Missing output directory"

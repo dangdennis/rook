@@ -49,10 +49,12 @@ lock behind, confirm no generator is running, inspect your changes and run
 ### Live reload
 
 [Dev](cli/Dev.roc) checks the directories in `[development].watch` every half
-second for changes to Roc, SQL, CSS, JS, HTML and SVG files. It starts in the
-app directory and skips generated output and vendored libraries. The running
-server keeps serving during compilation and after a failed edit. Only a
-successful build replaces the process, so in-memory state resets.
+second for changes to Roc, SQL, CSS, JS, HTML and SVG files. It skips generated
+output, temporary staging directories and vendored libraries. You can also
+watch individual files. Rook watches `rook.toml` even when your watch list
+excludes it. Valid edits to the entry point, port or watch list take effect
+on the next build. The current server keeps serving through invalid settings
+and compiler errors. A successful build restarts it and resets in-memory state.
 
 The watcher runs `roc build --opt=dev` and stages the result beside `.rook/dev`.
 Use `roc build` for the optimized executable. To use the same optimization

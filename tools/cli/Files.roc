@@ -1,0 +1,102 @@
+import pf.Env
+import pf.Path
+
+Files :: [].{
+	order = |a, b| byte_order(Str.to_utf8(a), Str.to_utf8(b))
+
+	cwd! : () => Try(Str, Str)
+	cwd! = || {
+		path = Env.cwd!() ? |_| "Cannot locate the current directory"
+		path.to_str().map_err(|_| "The working directory must be UTF-8")
+	}
+
+	# Resolve lexically, including paths for outputs that do not exist yet.
+	resolve : Str, Str -> Str
+	resolve = |dir, path| {
+		full = if (path.starts_with("/")) path else "${dir}/${path}"
+		parts = full.split_on("/").fold(
+			[],
+			|stack, part| match part {
+				"" | "." => stack
+				".." => stack.drop_last(1)
+				_ => stack.append(part)
+			},
+		)
+		"/".concat(Str.join_with(parts, "/"))
+	}
+
+	root! : () => Try(Str, Str)
+	root! = || {
+		cwd = Env.cwd!() ? |_| "Cannot locate the current directory"
+		exe = Env.exe_path!() ? |_| "Cannot locate rook"
+		bin = exe.parent() ? |_| "Cannot locate the Rook bin directory"
+		for base in [cwd, bin] {
+			var $dir = Ok(base)
+			while $dir.is_ok() {
+				path = $dir ?? base
+				if (path.join("toolchain.json").is_file!() ?? False) return path.to_str().map_err(|_| "Invalid Rook directory")
+				$dir = path.parent()
+			}
+		}
+		Err("Cannot locate Rook's toolchain.json")
+	}
+
+	read! : Str, U64 => Try(Str, Str)
+	read! = |name, max| {
+		path = Path.unix(name)
+		size = path.size_in_bytes!() ? |_| "Cannot read ${name}"
+		if (size > max) return Err("${name} exceeds ${max.to_str()} bytes")
+		data = path.read_bytes!() ? |_| "Cannot read ${name}"
+		Str.from_utf8(data).map_err(|_| "Invalid UTF-8 in ${name}")
+	}
+
+	write! : Str, Str => Try({}, Str)
+	write! = |path, text| Path.unix(path).write_bytes!(text.to_utf8()).map_err(|_| "Cannot write ${path}")
+
+	# Recursive walks skip symlinks. Explicit file arguments are accepted regardless of suffix.
+	walk! : Str, List(Str), List(Str) => Try(List(Str), Str)
+	walk! = |name, suffixes, skip| {
+		root = Path.unix(name)
+		if !(root.is_dir!() ? |_| "Cannot read ${name}") {
+			if (!(root.exists!() ?? False)) return Err("Cannot read ${name}")
+			return Ok([name])
+		}
+		var $dirs = [root]
+		var $files = []
+		while !$dirs.is_empty() {
+			dir = $dirs.last() ?? root
+			$dirs = $dirs.drop_last(1)
+			children = dir.list!() ? |_| "Cannot read ${dir.display()}"
+			for child in children {
+				kind = child.type!() ? |_| "Cannot read ${child.display()}"
+				path = child.to_str() ? |_| "Invalid UTF-8 path under ${name}"
+				if kind == IsDir and !skip.contains((child.filename() ?? child).display()) {
+					$dirs = $dirs.append(child)
+				} else if kind == IsFile and suffixes.any(|suffix| path.ends_with(suffix)) {
+					$files = $files.append(path)
+				}
+			}
+		}
+		Ok($files)
+	}
+}
+
+expect Files.resolve("/a/b", "../c/./d") == "/a/c/d"
+expect Files.resolve("/a/b", "/../../x") == "/x"
+
+byte_order : List(U8), List(U8) -> [Before, Same, After]
+byte_order = |left, right| {
+	var $at = 0.U64
+	while $at < left.len() and $at < right.len() {
+		a = left.get($at) ?? 0
+		b = right.get($at) ?? 0
+		if a < b {
+			return Before
+		}
+		if a > b {
+			return After
+		}
+		$at = $at + 1
+	}
+	if (left.len() < right.len()) Before else if (left.len() > right.len()) After else Same
+}

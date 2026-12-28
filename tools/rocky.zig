@@ -27,12 +27,14 @@ const roc = @import("roc.zig");
 const packages = @import("packages.zig");
 const pg = @import("pg.zig");
 const web = @import("web.zig");
-const actions = @import("actions.zig");
+const bench = @import("bench.zig");
+const dbos = @import("dbos.zig");
 const host = @import("host.zig");
 const outbound_cleanup = @import("outbound_cleanup.zig");
 
 const usage =
     \\usage: rocky setup
+    \\       rocky roc version
     \\       rocky roc COMMAND SOURCE [OPTIONS...]
     \\       rocky build SOURCE OUTPUT [OPTIONS...]
     \\       rocky platform
@@ -45,6 +47,11 @@ const usage =
     \\       rocky web-package-verify BUNDLE
     \\       rocky web-outbound-cleanup STAGE
     \\       rocky dbos-workflows APP OUTPUT
+    \\       rocky lock-dir
+    \\       rocky bench|bench-pg MANUAL COUNTER
+    \\       rocky bench-build | bench-chapters BINARY
+    \\       rocky dbos-codegen|dbos-check MANIFEST
+    \\       rocky dbos-worker | dbos-test
     \\       rocky rook [-C DIR] COMMAND [ARGS...]   (the same as rook; see `rook help all`)
 ;
 
@@ -61,6 +68,7 @@ pub fn main(init: std.process.Init) !void {
     if (is(command, "rook")) return runRook(init, try std.fmt.allocPrint(init.arena.allocator(), "{s} rook", .{args[0]}), args[2..]);
     const repo = try Repo.find(init);
     if (is(command, "setup") and args.len == 2) return runSetup(init, repo);
+    if (is(command, "roc") and args.len == 3 and is(args[2], "version")) return repo.exec(&.{ repo.compiler(), "version" }, null);
     if (is(command, "roc") and args.len >= 4) roc.run(repo, args[2], args[3], args[4..]);
     if (is(command, "build") and args.len >= 4) return roc.build(repo, args[2], args[3], args[4..]);
     if (is(command, "platform") and args.len == 2) return roc.platform(repo);
@@ -76,7 +84,15 @@ pub fn main(init: std.process.Init) !void {
     if (is(command, "web-package-verify") and args.len == 3) return web.verifyPackage(repo, args[2]);
     if (is(command, "web-outbound-cleanup") and args.len == 3) return outbound_cleanup.run(repo, args[2]);
     if (is(command, "dbos-workflows") and args.len == 4) return web.workflows(repo, args[2], args[3]);
-    if (is(command, "action") and args.len >= 3) return actions.run(repo, args[2], args[3..]);
+    if (is(command, "lock-dir") and args.len == 2) return lockDir(repo);
+    if (is(command, "bench-build") and args.len == 2) return bench.builds(repo);
+    if (is(command, "bench-chapters") and args.len == 3) return bench.chapters(repo, args[2]);
+    if (is(command, "bench") and args.len == 4) return bench.loopback(repo, args[2], args[3], false);
+    if (is(command, "bench-pg") and args.len == 4) return bench.loopback(repo, args[2], args[3], true);
+    if (is(command, "dbos-worker") and args.len == 2) return dbos.worker(repo, false);
+    if (is(command, "dbos-test") and args.len == 2) return dbos.worker(repo, true);
+    if (is(command, "dbos-codegen") and args.len == 3) return dbos.codegen(repo, args[2], false);
+    if (is(command, "dbos-check") and args.len == 3) return dbos.codegen(repo, args[2], true);
     std.process.fatal("{s}", .{usage});
 }
 
@@ -103,11 +119,30 @@ fn runRook(init: std.process.Init, invoked: []const u8, args: []const []const u8
     Repo.fail("Cannot run {s}: {t}. Keep rook and rocky together.", .{ cli, err });
 }
 
+/// Basic CLI has no flock. Signal readiness after locking, then hold the
+/// directory until the caller closes its pipe (also happens on caller exit).
+fn lockDir(repo: Repo) !void {
+    const dir = try std.Io.Dir.cwd().openDir(repo.io, ".", .{ .iterate = true });
+    defer dir.close(repo.io);
+    const file: std.Io.File = .{ .handle = dir.handle, .flags = .{ .nonblocking = false } };
+    try file.lock(repo.io, .exclusive);
+    repo.out("1");
+    var buffer: [1]u8 = undefined;
+    var reader = std.Io.File.stdin().readerStreaming(repo.io, &buffer);
+    _ = reader.interface.takeByte() catch |err| switch (err) {
+        error.EndOfStream => return,
+        else => return err,
+    };
+}
+
 test {
     _ = roc;
     _ = packages;
     _ = pg;
     _ = web;
-    _ = actions;
+    _ = bench;
+    _ = dbos;
+    _ = @import("http.zig");
+    _ = @import("regex.zig");
     _ = host;
 }

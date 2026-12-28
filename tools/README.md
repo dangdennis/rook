@@ -21,7 +21,21 @@ In an app's own repository, use the `rook` from a release instead: see [Use it i
 
 Run `rook` for common commands, `rook help generate` for feature options and `rook help all` for the complete list. The generated app listens on loopback port 3000 by default. Override it with `ROOK_PORT`. Run `rook -C apps/billing routes` from the repository root to work in another app.
 
-`zig build tools` installs the [Roc CLI](cli/main.roc) and its Zig helper `rocky`. Keep both executables in the same directory. The CLI uses Basic CLI for terminal output, directories, starter files and process replacement. [Command.roc](cli/Command.roc) parses UTF-8 arguments and resolves flags before calling the [native operations](actions.zig) for tasks such as compilation, live reload and SQL checks. `rocky rook` still runs the same CLI. Container builds that only need the native helper can run `zig build rocky`.
+### Where each command runs
+
+`zig build tools` installs [rook](cli/main.roc) and [rocky](rocky.zig) side by side. Keep them together. `rocky rook` runs the same Roc entry point. A container building only a Roc application can use `zig build rocky`.
+
+| Operation | What happens |
+| --- | --- |
+| Commands and apps | [Command](cli/Command.roc) turns flags into typed values. [Project](cli/Project.roc) reads [settings](cli/Settings.roc), selects the build mode and runs the app’s declared inspection hooks. [Catalog](cli/Catalog.roc) renders route tables and OpenAPI. |
+| Generation | [Feature](cli/Feature.roc) and [Edit](cli/Edit.roc) validate and stage the changes, format the modules, link new files without overwriting existing ones and replace `main.roc` last. Basic CLI 0.29 has no directory lock. `rocky lock-dir` holds an exclusive lock until Roc closes the pipe or exits. |
+| Development | [Dev](cli/Dev.roc) watches files and supervises child processes with Basic CLI. It uses `/bin/kill` for graceful termination because Basic CLI’s child kill operation is forceful. |
+| SQL | [Sql](cli/Sql.roc) opens SQLite read-only through Basic CLI. It prepares `EXPLAIN` and checks the result-column refusal before the statement can run. With no database argument, the app’s migration hook creates a temporary schema. The application owns its actual migration plan. |
+| Documentation | [Manual](cli/Manual.roc) stages and publishes the checked manual. [Examples](cli/Examples.roc) finds marked examples and runs the compiler or the example’s tests. |
+
+The pinned compiler, package installation and [build cache](roc.zig) are shared with the Zig build graph that builds `rook` itself. Roc requests a build. `rocky` locks the output, checks the compiler, options and dependencies against a SHA-256 stamp and replaces the binary only after a successful build. Keeping that code in one place avoids having to install Roc before running setup. The cache uses files, independently of SQLite.
+
+The repository’s [benchmark harness](bench.zig) and [DBOS binding generator and worker build](dbos.zig) also run in `rocky`. They use the native HTTP, process and linker tooling. Keeping those tools together is an implementation choice. Basic CLI could handle the manifest and reporting logic.
 
 `rook dev` checks the directories in `[development].watch` every half second for changes to Roc, SQL, CSS, JS, HTML and SVG files. The default is the app directory. The running process keeps serving during compilation and after a failed build. A successful build replaces the process, so in-memory state resets. If startup fails, fix the error and save again.
 

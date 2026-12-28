@@ -1,7 +1,25 @@
 ## Parse user input before loading a project or touching the filesystem.
-## Run holds a fixed rocky operation and its positional arguments.
 Command :: [].{
-	Action : [Help(Str), New(Str), Run(List(Str))]
+	Feature : { singular : Str, plural : Try(Str, [Default]), layout : [Inline, Context], api : Bool, access : [Policy, Public, OwnerPolicy, Owner] }
+	Action : [
+		Help(Str),
+		New(Str),
+		Generate(Feature),
+		Check,
+		Test,
+		Build([Development, Release]),
+		Serve,
+		Doctor(Bool),
+		Routes(Bool),
+		OpenApi,
+		CatalogInput(Str),
+		Migrate(Str),
+		SqlCheck(Try(Str, [None]), List(Str)),
+		Manual,
+		Export(Str, Str),
+		Examples(List(Str)),
+		Tool(List(Str)),
+	]
 
 	parse : List(Str) -> Try(Action, Str)
 	parse = |args| match args {
@@ -9,34 +27,32 @@ Command :: [].{
 		["help", "all"] => Ok(Help(usage))
 		["help", "generate"] | ["generate"] | ["generate", "-h"] | ["generate", "--help"] => Ok(Help(generate_help))
 		["new", name] => Ok(New(name))
-		["generate", .. as flags] => native(generate(flags)?)
-		["migrate", .. as flags] => native(database(flags, Migrate)?)
-		["sql", "check", .. as flags] => native(database(flags, Check)?)
-		["setup"] | ["roc", _, _, ..] | ["build", _, _, ..] => Ok(Run(args))
-		["check"] => native(["app-check"])
-		["test"] => native(["app-test"])
-		["build"] => native(["app-build"])
-		["build", "--dev"] => native(["app-build-dev"])
-		["dev"] => native(["app-serve"])
-		["doctor"] => native(["app-doctor"])
-		["doctor", "--production"] => native(["app-production"])
-		["routes"] => native(["app-routes"])
-		["routes", "--public"] => native(["app-public"])
-		["openapi"] => native(["app-openapi"])
-		["openapi", "--stdin", title] => native(["catalog", title])
-		["docs"] | ["docs", "build"] => native(["manual"])
-		["docs", "check", .. as paths] => native(["examples"].concat(paths))
-		["export", _, _] | ["bench", _, _] | ["bench-build"] | ["bench-chapters", _] => native(args)
-		["bench", manual, counter, "--postgres"] => native(["bench-pg", manual, counter])
-		["dbos-codegen", _] | ["dbos-worker"] => native(args)
-		["dbos-codegen", file, "--check"] => native(["dbos-check", file])
-		["dbos-worker", "--test"] => native(["dbos-test"])
+		["generate", .. as flags] => Ok(Generate(generate(flags)?))
+		["migrate", .. as flags] => database(flags, Migrate)
+		["sql", "check", .. as flags] => database(flags, Check)
+		["setup"] | ["roc", "version"] | ["roc", _, _, ..] | ["build", _, _, ..] => Ok(Tool(args))
+		["check"] => Ok(Check)
+		["test"] => Ok(Test)
+		["build"] => Ok(Build(Release))
+		["build", "--dev"] => Ok(Build(Development))
+		["dev"] => Ok(Serve)
+		["doctor"] => Ok(Doctor(False))
+		["doctor", "--production"] => Ok(Doctor(True))
+		["routes"] => Ok(Routes(False))
+		["routes", "--public"] => Ok(Routes(True))
+		["openapi"] => Ok(OpenApi)
+		["openapi", "--stdin", title] => Ok(CatalogInput(title))
+		["docs"] | ["docs", "build"] => Ok(Manual)
+		["docs", "check", .. as paths] => Ok(Examples(paths))
+		["export", harness, manual] => Ok(Export(harness, manual))
+		["bench", _, _] | ["bench-build"] | ["bench-chapters", _] => Ok(Tool(args))
+		["bench", manual, counter, "--postgres"] => Ok(Tool(["bench-pg", manual, counter]))
+		["dbos-codegen", _] | ["dbos-worker"] => Ok(Tool(args))
+		["dbos-codegen", file, "--check"] => Ok(Tool(["dbos-check", file]))
+		["dbos-worker", "--test"] => Ok(Tool(["dbos-test"]))
 		_ => Err(usage)
 	}
 }
-
-native : List(Str) -> Try(Command.Action, Str)
-native = |argv| Ok(Run(["action"].concat(argv)))
 
 # Accept both --key=value and --key value. Only split the first equals sign.
 option : Str, List(Str) -> Try({ value : Str, rest : List(Str) }, Str)
@@ -58,13 +74,13 @@ access = |write, scoped| match (write, scoped) {
 	(Owner, False) => Err("Owner writes require --scope owner")
 }
 
-generate : List(Str) -> Try(List(Str), Str)
+generate : List(Str) -> Try(Command.Feature, Str)
 generate = |args| {
 	var $rest = args
 	var $singular = ""
-	var $plural = []
+	var $plural = Err(Default)
 	var $api = False
-	var $layout = "feature"
+	var $layout = Inline
 	var $scope = False
 	var $write = Policy
 	while !$rest.is_empty() {
@@ -88,10 +104,10 @@ generate = |args| {
 				$rest = rest
 				match (key, value) {
 					("--plural", _) => {
-						$plural = [value]
+						$plural = Ok(value)
 					}
 					("--layout", "feature") | ("--layout", "context") => {
-						$layout = value
+						$layout = if (value == "feature") Inline else Context
 					}
 					("--write-access", "policy") => {
 						$write = Policy
@@ -116,16 +132,10 @@ generate = |args| {
 		}
 	}
 	if ($singular == "") return Err(generate_help)
-	policy = match access($write, $scope)? {
-		Policy => "policy"
-		Public => "public"
-		Owner => "owner"
-		OwnerPolicy => "owner_policy"
-	}
-	Ok(["feature", $singular, $layout, policy, if ($api) "json" else "html"].concat($plural))
+	Ok({ singular: $singular, plural: $plural, layout: $layout, api: $api, access: access($write, $scope)? })
 }
 
-database : List(Str), [Migrate, Check] -> Try(List(Str), Str)
+database : List(Str), [Migrate, Check] -> Try(Command.Action, Str)
 database = |args, action| {
 	var $rest = args
 	var $file = Err(None)
@@ -151,31 +161,30 @@ database = |args, action| {
 	}
 	match (action, $file) {
 		(Migrate, Err(_)) => Err("Pass the database to write: --database FILE")
-		(Migrate, Ok(file)) => if ($paths.is_empty()) Ok(["app-migrate", file]) else Err(usage)
-		(Check, Err(_)) => Ok(["sql-schema"].concat($paths))
-		(Check, Ok(file)) => Ok(["sql-file", file].concat($paths))
+		(Migrate, Ok(file)) => if ($paths.is_empty()) Ok(Migrate(file)) else Err(usage)
+		(Check, _) => Ok(SqlCheck($file, $paths))
 	}
 }
 
 expect Command.parse([]) == Ok(Help(overview))
 expect Command.parse(["generate", "--help"]) == Command.parse(["help", "generate"])
-expect Command.parse(["build", "main.roc", "my app", "--opt=dev"]) == Ok(Run(["build", "main.roc", "my app", "--opt=dev"]))
-expect Command.parse(["build", "--dev"]) == native(["app-build-dev"])
-expect Command.parse(["openapi", "--stdin", "My app"]) == Ok(Run(["action", "catalog", "My app"]))
-expect Command.parse(["generate", "Order", "--json"]) == Ok(Run(["action", "feature", "Order", "feature", "policy", "json"]))
-expect Command.parse(["migrate", "--database=dev db.sqlite"]) == Ok(Run(["action", "app-migrate", "dev db.sqlite"]))
+expect Command.parse(["build", "main.roc", "my app", "--opt=dev"]) == Ok(Tool(["build", "main.roc", "my app", "--opt=dev"]))
+expect Command.parse(["build", "--dev"]) == Ok(Build(Development))
+expect Command.parse(["openapi", "--stdin", "My app"]) == Ok(CatalogInput("My app"))
+expect Command.parse(["generate", "Order", "--json"]) == Ok(Generate({ singular: "Order", plural: Err(Default), layout: Inline, access: Policy, api: True }))
+expect Command.parse(["migrate", "--database=dev db.sqlite"]) == Ok(Migrate("dev db.sqlite"))
 expect Command.parse(["sql", "check", "--database", "old", "--database=new"]) == Err(usage)
 expect Command.parse(["routes", "--private"]) == Err(usage)
 expect Command.parse(["action", "root"]) == Err(usage)
-expect generate(["Note"]) == Ok(["feature", "Note", "feature", "policy", "html"])
-expect generate(["Note", "--scope=owner"]) == Ok(["feature", "Note", "feature", "owner_policy", "html"])
-expect generate(["--scope", "owner", "Note", "--json", "--write-access=owner", "--layout=context", "--plural", "Notes"]) == Ok(["feature", "Note", "context", "owner", "json", "Notes"])
-expect generate(["Note", "--write-access", "public"]) == Ok(["feature", "Note", "feature", "public", "html"])
+expect generate(["Note"]) == Ok({ singular: "Note", plural: Err(Default), layout: Inline, access: Policy, api: False })
+expect generate(["Note", "--scope=owner"]) == Ok({ singular: "Note", plural: Err(Default), layout: Inline, access: OwnerPolicy, api: False })
+expect generate(["--scope", "owner", "Note", "--json", "--write-access=owner", "--layout=context", "--plural", "Notes"]) == Ok({ singular: "Note", plural: Ok("Notes"), layout: Context, access: Owner, api: True })
+expect generate(["Note", "--write-access", "public"]) == Ok({ singular: "Note", plural: Err(Default), layout: Inline, access: Public, api: False })
 expect generate(["Note", "--write-access=public", "--scope=owner"]) == Err("Public writes are incompatible with --scope owner")
 expect generate(["Note", "--write-access=owner"]) == Err("Owner writes require --scope owner")
 expect generate(["Note", "--layout"]) == Err("argument --layout: expected one argument")
 expect generate(["Note", "--unknown"]) == Err("unrecognized arguments: --unknown")
-expect database(["queries", "--database=a=b", "more"], Check) == Ok(["sql-file", "a=b", "queries", "more"])
+expect database(["queries", "--database=a=b", "more"], Check) == Ok(SqlCheck(Ok("a=b"), ["queries", "more"]))
 expect database(["--database", "a", "--database=b"], Check) == Err(usage)
 expect database(["--database=", "path"], Migrate) == Err(usage)
 expect database(["query.sql"], Migrate) == Err("Pass the database to write: --database FILE")

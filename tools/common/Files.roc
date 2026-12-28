@@ -27,19 +27,19 @@ Files :: [].{
 
 	# The installed executable lives in bin/ beside its verified source/.
 	# A source run uses the templates in the checkout instead.
-	root! : () => Try(Str, Str)
-	root! = || {
+	root! : Str => Try(Str, Str)
+	root! = |origin| {
 		exe = Env.exe_path!() ? |_| "Cannot locate the installed app"
 		bin = exe.parent() ? |_| "Cannot locate the install directory"
 		entry = bin.parent() ? |_| "Cannot locate the install directory"
 		source = entry.join("source")
 		if (source.join("tools/templates/simple.roc").is_file!() ?? False) return source.to_str().map_err(|_| "Invalid install path")
-		checkout!()
+		checkout!(origin)
 	}
 
-	checkout! : () => Try(Str, Str)
-	checkout! = || {
-		cwd = Env.cwd!() ? |_| "Cannot locate the current directory"
+	checkout! : Str => Try(Str, Str)
+	checkout! = |origin| {
+		cwd = if (origin == ".") Path.unix(cwd!()?) else Path.unix(origin)
 		var $dir = Ok(cwd)
 		while $dir.is_ok() {
 			path = $dir ?? cwd

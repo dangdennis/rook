@@ -29,11 +29,14 @@ for tool in zig cargo rustc rook; do
 	chmod +x "$work/blocked/$tool"
 done
 roc run tools/install/main.roc "$archive"
-mkdir "$work/project"
+mkdir "$work/project" "$work/source"
+roc run tools/cli/main.roc -C "$work/source" new shop
 cd "$work/project"
 roc run rook help generate | grep -q -- '--scope owner'
 roc run rook help all | grep -q 'roc build'
 roc run rook new shop
+diff -r "$work/source/shop" shop
+cmp "$root/LICENSE" shop/vendor/rook/LICENSE
 grep -q '"vendor/rook/rook/main.roc"' shop/main.roc
 cp shop/main.roc original.roc
 if roc run rook new shop || roc run rook --directory shop generate Order --scope owner --write-access public; then
@@ -44,6 +47,18 @@ cmp original.roc shop/main.roc
 roc run rook -C shop generate Order --json --write-access public
 (cd shop && roc check && roc test && roc build)
 [ -x shop/main ]
+cp shop/main production
+cp shop/rook.toml original.toml
+sed '/^\[app\]/a\
+output = "main"
+' original.toml >shop/rook.toml
+if roc run rook -C shop routes >output.log 2>&1; then
+	echo "Unexpectedly accepted a custom inspection target" >&2
+	exit 1
+fi
+grep -q 'Remove app.output' output.log
+cmp production shop/main
+mv original.toml shop/rook.toml
 roc run rook -C shop doctor
 # Starters apply migrations on startup. A separate migration command
 # requires an explicit inspection hook and must fail before touching the file.
@@ -56,6 +71,8 @@ roc run rook -C shop routes | grep /orders
 roc run rook -C shop openapi >openapi.json
 [ "$(head -c 1 openapi.json)" = '{' ]
 grep -q '"/api/orders"' openapi.json
+[ -x shop/.rook/inspect ]
+cmp production shop/main
 
 # Supplying a database and paths must work outside a project. A valid write
 # prepares without changing the file. Multiple and positional statements fail.

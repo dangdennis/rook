@@ -1,5 +1,5 @@
 import rook.JsonValue
-import Files
+import common.Files
 
 Catalog :: [].{
 	table : Str, Bool -> Try(Str, Str)

@@ -19,25 +19,22 @@ fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp tools/cli/*.roc "$stage/"
-sed 's|"../../libraries/rook/main.roc"|"libraries/rook/main.roc"|' tools/cli/main.roc >"$stage/main.roc"
+mkdir "$stage/common"
+cp tools/common/*.roc "$stage/common/"
+sed -e 's|"../../libraries/rook/main.roc"|"libraries/rook/main.roc"|' -e 's|"../common/main.roc"|"common/main.roc"|' tools/cli/main.roc >"$stage/main.roc"
 mkdir -p "$stage/tools/templates" "$stage/libraries"
-for template in simple.roc main.roc Feature.roc.tmpl api.endpoints api.routes api.schemas owner.routes owner.store resource.store; do
+for template in packages simple.roc main.roc Feature.roc.tmpl api.endpoints api.routes api.schemas owner.routes owner.store resource.store; do
     cp "tools/templates/$template" "$stage/tools/templates/"
 done
-cp LICENSE "$stage/libraries/"
-# A new app vendors the sources it needs, including the SQL generator's imports.
-for package in rook rook-log rook-server rook-sql; do
+cp LICENSE "$stage/"
+while IFS= read -r package; do
     mkdir -p "$stage/libraries/$package"
     cp "libraries/$package/"*.roc "$stage/libraries/$package/"
-done
-for package in check plan; do
-    mkdir -p "$stage/libraries/rook-sql/$package"
-    cp "libraries/rook-sql/$package/"*.roc "$stage/libraries/rook-sql/$package/"
-done
+done <tools/templates/packages
 mkdir "$stage/out"
 cd "$stage"
 "$roc" check main.roc
-"$roc" bundle --output-dir out main.roc tools/templates/* libraries/LICENSE libraries/*/*.roc libraries/rook-sql/*/*.roc
+"$roc" bundle --output-dir out main.roc tools/templates/* LICENSE libraries/*/*.roc libraries/rook-sql/*/*.roc
 
 set -- out/*.tar.zst
 archive=$(basename "$1")

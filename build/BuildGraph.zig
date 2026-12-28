@@ -78,8 +78,8 @@ pub fn addToolArg(r: *BuildGraph, command: *Step.Run) void {
     command.addArtifactArg2(r.tool, .{ .make_absolute = true });
 }
 
-pub fn framework(r: *BuildGraph, args: []const []const u8) *Step.Run {
-    const cmd = r.run(&.{ "./scripts/roc", "run", "tools/cli/main.roc" });
+pub fn docsTool(r: *BuildGraph, args: []const []const u8) *Step.Run {
+    const cmd = r.run(&.{ "./scripts/roc", "run", "tools/docs/main.roc" });
     cmd.addArgs(args);
     cmd.step.dependOn(&r.setup.step);
     return cmd;

@@ -5,7 +5,7 @@ import pf.Path
 import pf.Stdout
 import Command
 import Edit
-import Files
+import common.Files
 import Project
 
 Feature :: [].{

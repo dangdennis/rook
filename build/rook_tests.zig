@@ -18,7 +18,7 @@ const Tests = struct {
         const s = t.steps;
         const r = s.r;
 
-        const docs = r.framework(&.{ "docs", "check" });
+        const docs = r.docsTool(&.{"check"});
         t.top("rook/test-docs", "Check the marked Roc examples of the manual and the Rook libraries' doc comments", &docs.step, true);
 
         const storage = r.pg(".", &.{".build/storage-tests"});

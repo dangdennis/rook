@@ -11,8 +11,8 @@ still imports. Installing the tool leaves existing projects untouched.
 
 Use `roc check`, `roc test`, `roc fmt` and `roc build` directly. The last
 command builds `main.roc` as `main` by default. Pass custom entry points and
-output flags directly to Roc. The output and build options in `rook.toml`
-apply to Rook's inspection commands. Run `roc run rook dev` inside an app or
+output flags directly to Roc. Remove `[app].output` from `rook.toml`.
+Inspection commands use `.rook/inspect` and still accept `[app].options`. Run `roc run rook dev` inside an app or
 `roc run rook -C shop dev` from its parent. See `roc run rook help all` for
 the other framework commands. New apps carry their own sources in
 `vendor/rook`, so commit that directory with the app.

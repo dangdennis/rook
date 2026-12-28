@@ -4,13 +4,13 @@ import pf.Env
 import pf.OsStr
 import pf.Path
 import pf.Stdout
-import Files
-import Project
+import common.Files
+import common.Compiler
 
 Examples :: [].{
 	check! : List(Str) => Try({}, Str)
 	check! = |paths| {
-		root = Files.checkout!()?
+		root = Files.checkout!(".")?
 		cwd = Files.cwd!()?
 		template = Files.read!("${root}/tools/templates/simple.roc", 1048576)?
 		sources = if (paths.is_empty()) defaults!(root)? else paths.map(|path| Files.resolve(cwd, path))
@@ -124,7 +124,7 @@ run! = |root, stage, source, example| {
 	match example.mode {
 		Http => {
 			binary = stage.join("test")
-			Project.compile!(main, binary.display(), ["--opt=speed"])?
+			Compiler.compile!(main, binary.display(), ["--opt=speed"])?
 			output = Cmd.new(binary.to_os_str()).cwd(Path.unix(root)).timeout(Duration.seconds(30)).run!() ? |_| "Cannot run the test"
 			if (output.status != Exited(0)) return Err("The HTTP test failed:\n${output.stdout_utf8_lossy()}${output.stderr_utf8_lossy()}")
 			Ok({})

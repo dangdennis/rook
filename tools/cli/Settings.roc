@@ -136,7 +136,6 @@ strings = |key, raw| {
 apply : Settings, Str, Str -> Try(Settings, Str)
 apply = |s, key, raw| match key {
 	"app.entry" => Ok({ ..s, entry: string(key, raw)? })
-	"app.output" => Err("Remove app.output. Rook reserves .rook/inspect for inspections. Use roc build --output for application builds.")
 	"database.queries" => Ok({ ..s, queries: string(key, raw)? })
 	"development.watch" => Ok({ ..s, watch: strings(key, raw)? })
 	"app.options" | "development.options" => {

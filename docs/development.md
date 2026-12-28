@@ -25,16 +25,18 @@ zig build rook/dev     # the manual on http://127.0.0.1:8000
 
 ## Work on the Rook commands
 
-Use `./scripts/roc run tools/cli/main.roc help` to try changes from source.
-Run `scripts/kit --install` to install the checkout as `rook` with the pinned
-compiler. Then run `./scripts/roc run rook help`. To select a different path
-to the same nightly, set `ROC` to the executable you want to use for both
-bundling and installation. The temporary loopback server runs only during
-a checkout install or its test. For a release installation
-with a system Roc, follow the [quickstart](pages/quickstart.md). A shorthand
-is scoped to the installing compiler version. Roc refuses to replace an
-existing name from a different URL. Use `zig build kit-test` to test repeated
-builds without touching your installation.
+Run commands directly from the checkout with the pinned compiler.
+
+```sh
+./scripts/roc run tools/cli/main.roc help
+./scripts/roc run tools/cli/main.roc new shop
+./scripts/roc run tools/cli/main.roc -C apps/shop dev
+```
+
+Use `-C` with an existing directory outside the checkout to generate a
+portable app. Run `zig build kit-test` to check the bundle and exercise
+live reload in a temporary project. For installation from GitHub Releases,
+follow the [quickstart](pages/quickstart.md).
 
 ## Everyday commands
 
@@ -59,7 +61,7 @@ to stream their output as they run.
 | `zig build fmt-check` | Check formatting |
 | `./scripts/roc run tools/cli/main.roc help` | Run the framework commands from source without installing a shorthand |
 | `zig build kit` | Bundle the Rook app and starter sources into `zig-out/kit/` |
-| `zig build kit-test` | Install the local bundle in a temporary Roc home, generate an app and exercise live reload |
+| `zig build kit-test` | Check the archive and exercise a portable app from source |
 | `zig build repo -- platform` | Resolve the pinned web host using the private repository build tasks |
 | `zig build packages` | Bundle each library that needs no platform into `zig-out/packages/`, to import by URL |
 | `zig build packages-test` | Test each of those from its archive, and run its example from `examples/packages` |

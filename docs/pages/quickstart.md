@@ -8,7 +8,7 @@ Install [Roc nightly-2026-12-26-fe36e5c](https://github.com/roc-lang/nightlies/r
 
 Copy the full `roc install rook` command from a [Rook release](https://github.com/dangdennis/rook/releases) that includes a source bundle. Its URL ends in a content hash and `.tar.zst`. Roc verifies the bundle and compiles the tool once for this compiler version.
 
-To try this revision before its release, run `ROC=roc scripts/kit --install` from the root of a [Rook checkout](https://github.com/dangdennis/rook). This builds the same bundle and gives Roc a temporary local URL. Then leave the checkout. Choose one install method per compiler version. Roc reserves the name `rook` for the first URL you install.
+To work on Rook itself, [set up a checkout](setup.md).
 
 ## Create the shop
 

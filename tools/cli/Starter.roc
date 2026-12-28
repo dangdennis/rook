@@ -26,7 +26,12 @@ Starter :: [].{
 		}
 		dir.join("main.roc").write_bytes!(main.to_utf8()) ? |_| "Cannot write main.roc"
 		dir.join("rook.toml").write_bytes!(manifest.to_utf8()) ? |_| "Cannot write rook.toml"
-		Stdout.write!("Created ${dir.display()}. Serve it with:\n\n  cd \"${dir.display()}\"\n  roc run rook dev\n\nThen open http://127.0.0.1:3000/hello/you\n").map_err(|_| "Cannot write starter instructions")
+		serve = if Path.unix(root).join("tools/cli/main.roc").is_file!() ?? False {
+			"cd \"${root}\"\n  ./scripts/roc run tools/cli/main.roc -C \"${dir.display()}\" dev"
+		} else {
+			"cd \"${dir.display()}\"\n  roc run rook dev"
+		}
+		Stdout.write!("Created ${dir.display()}. Serve it with:\n\n  ${serve}\n\nThen open http://127.0.0.1:3000/hello/you\n").map_err(|_| "Cannot write starter instructions")
 	}
 }
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Make the installable source bundle. No native build or release server needed.
+# Bundle the Rook app and starter sources for GitHub Releases.
 set -eu
 # Resolve relative compiler paths before changing to the checkout or staging dir.
 case "${ROC:-}" in
@@ -7,11 +7,12 @@ case "${ROC:-}" in
     */*) ROC="$PWD/$ROC" ;;
 esac
 cd "$(dirname "$0")/.."
-install=no
-if [ "${1:-}" = --install ]; then install=yes; shift; fi
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "${1#-}" != "$1" ]; }; then
+    echo "Usage: scripts/kit [OUTPUT_DIR]. Install Rook from GitHub Releases." >&2
+    exit 1
+fi
 output=${1:-zig-out/kit}
 mkdir -p "$output"
-root=$PWD
 out=$(cd "$output" && pwd)
 roc=${ROC:-roc}
 if [ -z "${ROC:-}" ] && [ -x .tools/roc/roc ]; then roc="$PWD/scripts/roc"; fi
@@ -45,8 +46,3 @@ set -- out/*.tar.zst
 archive=$(basename "$1")
 cp "$1" "$out/$archive"
 printf '%s\n' "$archive" >"$out/bundle"
-
-if [ "$install" = yes ]; then
-    cd "$root"
-    "$roc" run tools/install/main.roc "$out/$archive" "$roc"
-fi

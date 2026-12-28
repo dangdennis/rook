@@ -6,8 +6,7 @@ Build a server-rendered Roc app with Rook. Add SQL, durable steps or a workflow 
 
 Install the compiler version in [`.roc-version`](../.roc-version). Copy the
 `roc install rook` command from the [release](https://github.com/dangdennis/rook/releases)
-that provides a Roc source bundle. From a checkout, `ROC=roc scripts/kit --install`
-installs the current revision through a temporary loopback URL instead.
+that provides a Roc source bundle.
 
 ```sh
 roc run rook new billing
@@ -68,8 +67,7 @@ options = ["--opt=speed"]
 ### Inspect an app
 
 Inspection builds `.rook/inspect` with `--opt=dev` by default. Set `options`
-in the `[app]` section of `rook.toml` to change optimization. Remove any old
-`output` setting and use `roc build --output=PATH` for production builds.
+in the `[app]` section of `rook.toml` to change optimization. Use `roc build --output=PATH` for production builds.
 
 - `roc run rook routes` reads the compiled route registry. `--public` filters out routes with unconditional guards. A handler can still check credentials.
 - `roc run rook doctor` runs `roc check` on the configured entry. `roc run rook doctor --production` runs the app's settings parser. It can catch an invalid origin or signing key before the app opens storage. It doesn't probe the database or proxy.

@@ -22,8 +22,7 @@ on Apple silicon.
 
 For a [release](https://github.com/dangdennis/rook/releases) with a source
 bundle, copy its `roc install rook` command, including the full hashed URL.
-To install this revision from the checkout instead, run `ROC=roc scripts/kit --install`
-from the repository root. Both paths use Roc's version-specific install store.
+For a checkout, follow the [contributor guide](CONTRIBUTING.md).
 
 In a directory where you keep your projects, run
 

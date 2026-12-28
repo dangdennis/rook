@@ -66,8 +66,7 @@ generate! = |root, dir, name, options| {
 	app = dir.split_on("/").last() ?? ""
 	starter = template!(root, "main.roc")?.replace_each("__APP__", app)
 	source = Files.read!("main.roc", 16777216)?
-	hello = Files.read!("${root}/examples/minimal/main.roc", 1048576) ?? ""
-	main = Edit.register(if (!hello.is_empty() and source == hello) starter else source, starter, name, scope)?
+	main = Edit.register(source, starter, name, scope)?
 	version = next_version!(table)?
 	number = version.to_str()
 	padding = "0000".to_utf8().drop_first(number.to_utf8().len())

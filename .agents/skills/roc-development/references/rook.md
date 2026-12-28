@@ -37,7 +37,7 @@ quick checks, `mise run ci` everything a PR must pass to merge, and
 Makefile. GitHub's workflows start only by hand.
 
 Run `./scripts/roc run tools/cli/main.roc help` from source. `zig build kit-test`
-checks the installable app through `roc install rook` and `roc run rook`.
+checks the source bundle and exercises a portable project from the checkout.
 Use plain Roc for build, check, test and formatting. Repository-only Zig operations
 run from the build cache with `zig build repo -- COMMAND`. They include the
 pinned package overrides, build stamps for test assets and temporary PostgreSQL.

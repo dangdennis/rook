@@ -1,4 +1,5 @@
 app [main!] {
+	common: "../common/main.roc",
 	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
 	roc: "nightly-2026-12-26-fe36e5c",
 	rook: "../../libraries/rook/main.roc",
@@ -15,10 +16,8 @@ import pf.System
 import Catalog
 import Command
 import Dev
-import Examples
 import Feature
-import Files
-import Manual
+import common.Files
 import Project
 import Sql
 import Starter
@@ -40,24 +39,27 @@ run! = |args| {
 		_ => (Err(Current), words)
 	}
 	action = Command.parse(command)?
-	# Find template sources before -C can take a source run outside the checkout.
-	sources = Files.root!()
-	match dir {
-		Ok(path) => Env.set_cwd!(Path.unix(path)) ? |_| "Cannot enter ${path}"
-		Err(Current) => {}
-	}
-	unix = match System.target!().os() {
-		Linux(os) => os.unix()
-		MacOS(os) => os.unix()
-		Windows(_) => {
-			return Err("Rook supports Linux and macOS.")
+	# Keep the starting directory for source runs that use -C outside the checkout.
+	origin = match dir {
+		Ok(path) => {
+			start = Files.cwd!()?
+			Env.set_cwd!(Path.unix(path)) ? |_| "Cannot enter ${path}"
+			start
 		}
+		Err(Current) => "."
 	}
 	match action {
 		Help(text) => print!(text)?
-		New(name) => Starter.create!(sources?, name)?
-		Generate(options) => Feature.create!(sources?, options)?
-		Serve => return Dev.run!(Project.load!()?, unix)
+		New(name) => Starter.create!(Files.root!(origin)?, name)?
+		Generate(options) => Feature.create!(Files.root!(origin)?, options)?
+		Serve => {
+			unix = match System.target!().os() {
+				Linux(os) => os.unix()
+				MacOS(os) => os.unix()
+				Windows(_) => return Err("Rook supports Linux and macOS.")
+			}
+			return Dev.run!(Project.load!()?, unix)
+		}
 		Doctor(production) => {
 			app = Project.load!()?
 			if !production {
@@ -84,9 +86,6 @@ run! = |args| {
 			print!("Applied migration plan to ${db}\n")?
 		}
 		SqlCheck(db, paths) => Sql.check!(db, paths)?
-		Manual => Manual.build!()?
-		Export(harness, manual) => Manual.export!(harness, manual)?
-		Examples(paths) => Examples.check!(paths)?
 	}
 	Ok(0)
 }

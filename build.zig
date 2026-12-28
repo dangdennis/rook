@@ -11,6 +11,7 @@ const BuildGraph = @import("build/BuildGraph.zig");
 /// Every owning root `check` type-checks.
 const check_roots = [_][]const u8{
     "tools/cli/main.roc",
+    "tools/docs/main.roc",
     "tools/install/main.roc",
     "libraries/rook/main.roc",
     "libraries/rook-server/main.roc",
@@ -42,6 +43,7 @@ const check_roots = [_][]const u8{
 /// the compiler (docs/roc-bugs.md, item 19).
 const test_roots = [_][]const u8{
     "tools/cli/main.roc",
+    "tools/docs/main.roc",
     "tools/install/main.roc",
     "libraries/rook/main.roc",
     "libraries/rook-server/main.roc",

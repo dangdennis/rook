@@ -3,23 +3,12 @@ import pf.Env
 import pf.OsStr
 import pf.Path
 import pf.Stdout
-import Files
-import Project
+import common.Files
 
 Manual :: [].{
-	build! : () => Try({}, Str)
-	build! = || {
-		root = Files.checkout!()?
-		manual = "${root}/.build/manual"
-		harness = "${root}/.build/rook-tests"
-		Project.compile!("${root}/docs/main.roc", manual, ["--opt=speed"])?
-		Project.compile!("${root}/tests/main.roc", harness, ["--opt=speed"])?
-		export!(harness, manual)
-	}
-
 	export! : Str, Str => Try({}, Str)
 	export! = |harness, manual| {
-		root = Path.unix(Files.checkout!()?)
+		root = Path.unix(Files.checkout!(".")?)
 		cwd = Files.cwd!()?
 		stage = Env.create_temp_dir_in!(root, ".scratch-") ? |_| "Cannot stage the manual"
 		result = publish!(root, stage, Files.resolve(cwd, harness), Files.resolve(cwd, manual))

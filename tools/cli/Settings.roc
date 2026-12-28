@@ -1,11 +1,20 @@
 import rook.JsonValue
 
+Hook : [Routes, Doctor, Migrate]
+
+parse_hook : Str -> Try(Hook, Str)
+parse_hook = |name| match name {
+	"routes" => Ok(Routes)
+	"doctor" => Ok(Doctor)
+	"migrate" => Ok(Migrate)
+	_ => Err("app.inspect takes routes, doctor and migrate")
+}
+
 ## The supported rook.toml subset. All paths are relative to the app unless absolute.
 Settings := {
 	entry : Str,
-	output : Str,
 	options : List(Str),
-	hooks : List(Str),
+	hooks : List(Hook),
 	dev_options : List(Str),
 	watch : List(Str),
 	queries : Str,
@@ -17,9 +26,8 @@ Settings := {
 	defaults : Settings
 	defaults = Settings.{
 		entry: "main.roc",
-		output: ".rook/server",
 		options: ["--opt=dev"],
-		hooks: ["routes"],
+		hooks: [Routes],
 		dev_options: ["--opt=dev"],
 		watch: ["."],
 		queries: "queries",
@@ -128,7 +136,7 @@ strings = |key, raw| {
 apply : Settings, Str, Str -> Try(Settings, Str)
 apply = |s, key, raw| match key {
 	"app.entry" => Ok({ ..s, entry: string(key, raw)? })
-	"app.output" => Ok({ ..s, output: string(key, raw)? })
+	"app.output" => Err("Remove app.output. Rook reserves .rook/inspect for inspections. Use roc build --output for application builds.")
 	"database.queries" => Ok({ ..s, queries: string(key, raw)? })
 	"development.watch" => Ok({ ..s, watch: strings(key, raw)? })
 	"app.options" | "development.options" => {
@@ -137,8 +145,7 @@ apply = |s, key, raw| match key {
 		Ok(if (key == "app.options") { ..s, options } else { ..s, dev_options: options })
 	}
 	"app.inspect" => {
-		hooks = strings(key, raw)?
-		if (!hooks.all(|h| ["routes", "doctor", "migrate"].contains(h))) return Err("app.inspect takes routes, doctor and migrate")
+		hooks = strings(key, raw)?.map_try(parse_hook)?
 		Ok({ ..s, hooks })
 	}
 	"server.port" => {
@@ -157,8 +164,10 @@ apply = |s, key, raw| match key {
 	_ => Err("unknown setting ${key}")
 }
 
+expect Settings.parse("[app]\ninspect = [\"migrate\"]") == Ok({ ..Settings.defaults, hooks: [Migrate] })
+expect Settings.parse("[app]\noutput = \"main\"").is_err()
 expect Settings.parse("") == Ok(Settings.defaults)
-expect Settings.parse("[app]\nentry = \"a#b.roc\" # test\ninspect = [\"routes\",\n \"doctor\", # c\n]\n[server]\nport = 3_000") == Ok({ ..Settings.defaults, entry: "a#b.roc", hooks: ["routes", "doctor"], port: Ok(3000) })
+expect Settings.parse("[app]\nentry = \"a#b.roc\" # test\ninspect = [\"routes\",\n \"doctor\", # c\n]\n[server]\nport = 3_000") == Ok({ ..Settings.defaults, entry: "a#b.roc", hooks: [Routes, Doctor], port: Ok(3000) })
 expect Settings.parse("[app]\nentry = \"x\"\nentry = \"y\"") == Err("rook.toml:3: entry appears twice")
 expect [
 	"entry = \"x\"",

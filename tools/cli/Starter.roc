@@ -1,4 +1,4 @@
-import Files
+import common.Files
 import pf.Env
 import pf.Path
 import pf.Stdout
@@ -22,13 +22,33 @@ Starter :: [].{
 		# Only write inside a directory we created exclusively.
 		dir.create_dir!() ? |_| "Cannot create ${dir.display()}. Check that it does not already exist."
 		if !local {
-			dir.join("vendor").create_dir!() ? |_| "Cannot create vendor/"
-			Path.unix(root).join("libraries").copy_dir!(dir.join(libraries)) ? |_| "Cannot copy Rook sources"
+			vendor!(root, dir.join(libraries))?
 		}
 		dir.join("main.roc").write_bytes!(main.to_utf8()) ? |_| "Cannot write main.roc"
 		dir.join("rook.toml").write_bytes!(manifest.to_utf8()) ? |_| "Cannot write rook.toml"
 		Stdout.write!("Created ${dir.display()}. Serve it with:\n\n  cd \"${dir.display()}\"\n  roc run rook dev\n\nThen open http://127.0.0.1:3000/hello/you\n").map_err(|_| "Cannot write starter instructions")
 	}
+}
+
+# scripts/kit reads the same list. Exclude unrelated libraries and build outputs.
+vendor! : Str, Path => Try({}, Str)
+vendor! = |root, dest| {
+	packages = Files.read!("${root}/tools/templates/packages", 4096)?
+	dest.create_all!() ? |_| "Cannot create ${dest.display()}"
+	Path.unix(root).join("LICENSE").copy!(dest.join("LICENSE")) ? |_| "Cannot copy the Rook license"
+	for package in packages.trim().split_on("\n") {
+		src = Path.unix(root).join("libraries").join(package)
+		target = dest.join(package)
+		target.create_all!() ? |_| "Cannot create ${target.display()}"
+		entries = src.list!() ? |_| "Cannot read ${src.display()}"
+		for file in entries {
+			name = file.filename() ? |_| "Invalid source path"
+			if name.display().ends_with(".roc") and (file.is_file!() ?? False) {
+				file.copy!(target.join(name.display())) ? |_| "Cannot copy ${file.display()}"
+			}
+		}
+	}
+	Ok({})
 }
 
 manifest = "[app]\nentry = \"main.roc\"\n\n[server]\nport = 3000\n"

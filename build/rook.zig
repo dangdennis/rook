@@ -47,7 +47,7 @@ pub const Steps = struct {
         demo.step.dependOn(s.app("counter", "examples/counter/main.roc"));
         r.top("rook/demo-postgres", "Serve the counter example on a throwaway PostgreSQL database (Ctrl-C stops and removes it)", &.{&demo.step});
 
-        const docs = r.framework(&.{ "export", ".build/rook-tests", ".build/manual" });
+        const docs = r.docsTool(&.{ "export", ".build/rook-tests", ".build/manual" });
         docs.step.dependOn(s.app("manual", "docs/main.roc"));
         docs.step.dependOn(s.app("rook-tests", "tests/main.roc"));
         r.top("rook/docs", "Export the manual into dist/ and check its links", &.{&docs.step});

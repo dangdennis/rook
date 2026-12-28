@@ -12,9 +12,6 @@ Command :: [].{
 		CatalogInput(Str),
 		Migrate(Str),
 		SqlCheck(Try(Str, [None]), List(Str)),
-		Manual,
-		Export(Str, Str),
-		Examples(List(Str)),
 	]
 
 	parse : List(Str) -> Try(Action, Str)
@@ -33,9 +30,6 @@ Command :: [].{
 		["routes", "--public"] => Ok(Routes(True))
 		["openapi"] => Ok(OpenApi)
 		["openapi", "--stdin", title] => Ok(CatalogInput(title))
-		["docs"] | ["docs", "build"] => Ok(Manual)
-		["docs", "check", .. as paths] => Ok(Examples(paths))
-		["export", harness, manual] => Ok(Export(harness, manual))
 		_ => Err(usage)
 	}
 }

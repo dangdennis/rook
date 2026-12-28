@@ -35,7 +35,8 @@ generator into `vendor/rook`. Keep that directory in version control. The
 project builds with plain `roc build` even on machines without the Rook tool.
 To run the checkout’s source directly, use `./scripts/roc run tools/cli/main.roc`
 from the repository root. In that mode, `new billing` creates `apps/billing`
-and links to the checkout’s libraries.
+and links to the checkout’s libraries. With `-C` outside the checkout,
+`new` creates the same portable app as an installed Rook.
 
 ### Generate a feature
 
@@ -64,9 +65,9 @@ options = ["--opt=speed"]
 
 ### Inspect an app
 
-Inspection builds `.rook/server` with `--opt=dev` by default. Override
-`output` and `options` in the `[app]` section of `rook.toml` for these
-commands. Plain `roc build` takes its options on the command line.
+Inspection builds `.rook/inspect` with `--opt=dev` by default. Set `options`
+in the `[app]` section of `rook.toml` to change optimization. Remove any old
+`output` setting and use `roc build --output=PATH` for production builds.
 
 - `roc run rook routes` reads the compiled route registry. `--public` filters out routes with unconditional guards. A handler can still check credentials.
 - `roc run rook doctor` runs `roc check` on the configured entry. `roc run rook doctor --production` runs the app's settings parser. It can catch an invalid origin or signing key before the app opens storage. It doesn't probe the database or proxy.
@@ -92,7 +93,7 @@ Starter.doctor!(app_settings!)?
 
 ### Check the manual
 
-Run `zig build rook/test-docs` in the checkout, or `./scripts/roc run tools/cli/main.roc docs check PATH` for one file. Mark complete examples in Markdown or Roc `##` API comments with a fenced block. Ordinary `roc` fences can contain fragments.
+Run `zig build rook/test-docs` in the checkout, or `./scripts/roc run tools/docs/main.roc check PATH` for one file. Mark complete examples in Markdown or Roc `##` API comments with a fenced block. Ordinary `roc` fences can contain fragments.
 
 | Fence | Check |
 | --- | --- |

@@ -2,7 +2,7 @@
 //!
 //! The native Rook web platform built from source, and the checks of the
 //! "Rook native PostgreSQL" and "Rook native platform package" workflows. Each
-//! variant is staged as a worktree of HEAD under .cache/web/ by `rook-helper
+//! variant is staged as a worktree of HEAD under .cache/web/ by `zig build repo --
 //! web-prepare --replace`, which keeps the previous stage's Cargo builds, so a
 //! rerun recompiles only what changed. Rook's own steps then run inside the
 //! stage with `zig build`, against the host prepared there.
@@ -51,6 +51,7 @@ const steps = [_]struct { []const u8, []const u8 }{
     .{ "web/package", "Bundle the native web platform for Linux x86-64 and macOS on Apple silicon with build.json and SHA256SUMS into .cache/web/bundle" },
     .{ "web/package-verify", "Package, then build and run an external app on the bundle against PostgreSQL over TLS" },
     .{ "web/native", "Every native web platform check, one variant after another (what ci runs)" },
+    .{ "web/verify-bundle", "Verify an existing web platform bundle over PostgreSQL TLS (pass its directory after --)" },
 };
 
 pub fn add(r: *BuildGraph) void {
@@ -84,6 +85,7 @@ pub fn add(r: *BuildGraph) void {
     const all = packageVerify(r, package(r, variants, .postgres));
     r.top(steps[8][0], steps[8][1], &.{all});
     r.ci(all);
+    r.top(steps[9][0], steps[9][1], &.{packageVerify(r, null)});
 }
 
 /// CI's "Native postgres" job, without its benchmarks.
@@ -148,14 +150,20 @@ fn package(r: *BuildGraph, ready: *Step, variant: Variant) *Step {
     });
 }
 
-fn packageVerify(r: *BuildGraph, packaged: *Step) *Step {
+fn packageVerify(r: *BuildGraph, packaged: ?*Step) *Step {
     const verify = r.runTool(&.{"pg-tls"});
-    verify.addArtifactArg(r.tool);
-    verify.addArgs(&.{ "web-package-verify", bundle });
-    return r.after(&verify.step, packaged);
+    r.addToolArg(verify);
+    verify.addArg("web-package-verify");
+    if (packaged) |step| {
+        verify.addArg(bundle);
+        verify.step.dependOn(step);
+    } else {
+        verify.addPassthruArgs();
+    }
+    return &verify.step;
 }
 
-/// `rook-helper web-prepare --replace` for `variant`, with the pinned nightly unless
+/// `zig build repo -- web-prepare --replace` for `variant`, with the pinned nightly unless
 /// ROC_SRC or ROC_GLUE_SPEC names another glue source.
 fn prepare(r: *BuildGraph, toolchain: *Step, variant: Variant) *Step {
     const command = r.runTool(&.{ "web-prepare", "--replace", variant.stage() });
@@ -190,7 +198,7 @@ fn zigBuildRun(r: *BuildGraph, variant: Variant, step: []const u8) *Step.Run {
     return command;
 }
 
-/// `rook-helper ARGS` from `dir` in the stage.
+/// `rook ARGS` from `dir` in the stage.
 fn inStage(r: *BuildGraph, variant: Variant, dir: []const u8, args: []const []const u8) *Step.Run {
     const command = r.runTool(args);
     command.setCwd(r.b.path(r.b.pathJoin(&.{ variant.stage(), dir })));

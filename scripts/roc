@@ -13,4 +13,5 @@ if [ "$actual" != "$expected" ]; then
 	echo "Compiler mismatch: $actual. Run: zig build setup" >&2
 	exit 1
 fi
+export PATH="$root/.tools/roc:$PATH"
 XDG_CACHE_HOME="$root/.cache" exec "$compiler" "$@"

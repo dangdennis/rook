@@ -6,13 +6,13 @@ Assets :: [].{
 	## A build embeds the current version of an imported file, and a file the
 	## app does not import is not a build input.
 	run! : Str => Try({}, Str)
-	run! = |helper| {
-		assets!(helper)?
+	run! = |repo| {
+		assets!(repo)?
 		Check.say!("Passed build-cache asset tracking.")
 	}
 }
 
-assets! = |helper|
+assets! = |repo|
 	Tool.scratch!(
 		|root| {
 			Tool.mkdir!("${root}/src")?
@@ -22,13 +22,13 @@ assets! = |helper|
 			for label in ["first", "second"] {
 				icon = "<svg>${label}</svg>"
 				Tool.write!("${root}/icon.svg", icon)?
-				_ = Tool.capture!(helper, ["build", "${root}/src/main.roc", binary], "")?
+				_ = Tool.capture!(repo, ["build", "${root}/src/main.roc", binary], "")?
 				output = Tool.capture!(binary, [], "")?
 				Check.that!("the ${label} build embeds the ${label} icon", output.trim() == icon, output)?
 			}
 			key = Tool.read!("${binary}.sha256")?
 			Tool.write!("${root}/state.db", "changed")?
-			_ = Tool.capture!(helper, ["build", "${root}/src/main.roc", binary], "")?
+			_ = Tool.capture!(repo, ["build", "${root}/src/main.roc", binary], "")?
 			Check.that!("an unrelated file is not a build input", Tool.read!("${binary}.sha256")? == key, "")
 		},
 	)

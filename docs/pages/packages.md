@@ -40,13 +40,13 @@ rook: "https://github.com/dangdennis/rook/releases/download/rook-0.2.0/HASH.tar.
 
 `HASH` is the hash of the contents, and Roc refuses an archive that does not match it. Roc also downloads the packages that a library names itself.
 
-Take every Rook URL in an app from the same version, so that they share one `rook`. With two versions, a `rook.Io` from one is a different type from a `rook.Io` of the other. For the same reason, an app that unpacks a Rook release into `vendor/rook` should import all of Rook from there.
+Take every Rook URL in an app from the same version, so that they share one `rook`. With two versions, a `rook.Io` from one is a different type from a `rook.Io` of the other. Generated apps use the local libraries in `vendor/rook`. Keep those imports together so the app and its server share a single `rook` package.
 
 The other libraries run on Rook's web platform or link native code, so they come only with a Rook release.
 
 ## Platforms
 
-Every Rook server app runs on Rook's [web platform](../../platforms/web/README.md), which adds a PostgreSQL pool, password hashing, passkeys and background calls to basic-webserver. Roc allows one platform in a build, so give your app the same `pf` URL as the Rook packages it imports; `rook new` writes it for you. Build the platform with `--dbos` to also get `pf.Dbos`.
+Every Rook server app runs on Rook's [web platform](../../platforms/web/README.md), which adds a PostgreSQL pool, password hashing, passkeys and background calls to basic-webserver. Roc allows one platform in a build, so give your app the same `pf` URL as the Rook packages it imports; `roc run rook new` writes it for you. Build the platform with `--dbos` to also get `pf.Dbos`.
 
 ## Where to go next
 

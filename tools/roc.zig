@@ -28,7 +28,7 @@ const basic_cli: Package = .{
 /// platforms/web/package.json: the Rook web platform release apps pin.
 const Release = struct { repository: []const u8, tag: []const u8, asset: []const u8, sha256: []const u8, targets: []const []const u8 };
 
-/// `rook-helper roc COMMAND SOURCE [OPTIONS...]`: replace this process with the compiler.
+/// `zig build repo -- roc COMMAND SOURCE [OPTIONS...]`: replace this process with the compiler.
 pub fn run(repo: Repo, command: []const u8, source: []const u8, options: []const []const u8) noreturn {
     const err = std.process.replace(repo.io, .{ .argv = commandLine(repo, command, source, options), .environ_map = repo.environ });
     fail("Cannot run the compiler: {t}", .{err});
@@ -47,7 +47,7 @@ pub fn commandLine(repo: Repo, command: []const u8, source: []const u8, options:
     return args.items;
 }
 
-/// `rook-helper build SOURCE OUTPUT [OPTIONS...]`: `roc build`, skipped when OUTPUT was
+/// `zig build repo -- build SOURCE OUTPUT [OPTIONS...]`: `roc build`, skipped when OUTPUT was
 /// built from the same compiler, options, packages and sources.
 pub fn build(repo: Repo, source: []const u8, output: []const u8, options: []const []const u8) void {
     tryBuild(repo, source, output, options) catch fail("Cannot build {s}", .{source});
@@ -83,7 +83,7 @@ pub fn tryBuild(repo: Repo, source: []const u8, output: []const u8, options: []c
     std.Io.Dir.renameAbsolute(new_stamp, stamp, repo.io) catch |err| fail("Cannot write {s}: {t}", .{ stamp, err });
 }
 
-/// `rook-helper platform`: unpack the pinned Rook web platform and print its main.roc.
+/// `zig build repo -- platform`: unpack the pinned Rook web platform and print its main.roc.
 pub fn platform(repo: Repo) void {
     const directory = nativePackage(repo, release(repo) orelse fail("Missing platforms/web/package.json", .{}));
     repo.out(std.fmt.allocPrint(repo.arena, "{s}\n", .{std.fs.path.join(repo.arena, &.{ directory, "main.roc" }) catch oom()}) catch oom());

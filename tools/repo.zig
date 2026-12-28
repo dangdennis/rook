@@ -16,7 +16,7 @@ root: []const u8,
 environ: *std.process.Environ.Map,
 
 /// Find the repository from the current directory upwards, or else from this
-/// program's own directory (zig-out/bin of a checkout).
+/// program's own directory (in the Zig build cache).
 pub fn find(init: std.process.Init) !Repo {
     const io = init.io;
     const arena = init.arena.allocator();

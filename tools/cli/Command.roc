@@ -5,9 +5,6 @@ Command :: [].{
 		Help(Str),
 		New(Str),
 		Generate(Feature),
-		Check,
-		Test,
-		Build([Development, Release]),
 		Serve,
 		Doctor(Bool),
 		Routes(Bool),
@@ -18,7 +15,6 @@ Command :: [].{
 		Manual,
 		Export(Str, Str),
 		Examples(List(Str)),
-		Tool(List(Str)),
 	]
 
 	parse : List(Str) -> Try(Action, Str)
@@ -30,11 +26,6 @@ Command :: [].{
 		["generate", .. as flags] => Ok(Generate(generate(flags)?))
 		["migrate", .. as flags] => database(flags, Migrate)
 		["sql", "check", .. as flags] => database(flags, Check)
-		["setup"] | ["roc", "version"] | ["roc", _, _, ..] | ["build", _, _, ..] => Ok(Tool(args))
-		["check"] => Ok(Check)
-		["test"] => Ok(Test)
-		["build"] => Ok(Build(Release))
-		["build", "--dev"] => Ok(Build(Development))
 		["dev"] => Ok(Serve)
 		["doctor"] => Ok(Doctor(False))
 		["doctor", "--production"] => Ok(Doctor(True))
@@ -45,11 +36,6 @@ Command :: [].{
 		["docs"] | ["docs", "build"] => Ok(Manual)
 		["docs", "check", .. as paths] => Ok(Examples(paths))
 		["export", harness, manual] => Ok(Export(harness, manual))
-		["bench", _, _] | ["bench-build"] | ["bench-chapters", _] => Ok(Tool(args))
-		["bench", manual, counter, "--postgres"] => Ok(Tool(["bench-pg", manual, counter]))
-		["dbos-codegen", _] | ["dbos-worker"] => Ok(Tool(args))
-		["dbos-codegen", file, "--check"] => Ok(Tool(["dbos-check", file]))
-		["dbos-worker", "--test"] => Ok(Tool(["dbos-test"]))
 		_ => Err(usage)
 	}
 }
@@ -168,8 +154,8 @@ database = |args, action| {
 
 expect Command.parse([]) == Ok(Help(overview))
 expect Command.parse(["generate", "--help"]) == Command.parse(["help", "generate"])
-expect Command.parse(["build", "main.roc", "my app", "--opt=dev"]) == Ok(Tool(["build", "main.roc", "my app", "--opt=dev"]))
-expect Command.parse(["build", "--dev"]) == Ok(Build(Development))
+expect Command.parse(["build"]) == Err(usage)
+expect Command.parse(["dev"]) == Ok(Serve)
 expect Command.parse(["openapi", "--stdin", "My app"]) == Ok(CatalogInput("My app"))
 expect Command.parse(["generate", "Order", "--json"]) == Ok(Generate({ singular: "Order", plural: Err(Default), layout: Inline, access: Policy, api: True }))
 expect Command.parse(["migrate", "--database=dev db.sqlite"]) == Ok(Migrate("dev db.sqlite"))
@@ -191,26 +177,25 @@ expect database(["query.sql"], Migrate) == Err("Pass the database to write: --da
 expect database(["--database", "a", "query.sql"], Migrate) == Err(usage)
 
 overview =
-	\\usage: rook [-C DIR] COMMAND
+	\\usage: roc run rook [-C DIR] COMMAND
 	\\
 	\\Start an app
-	\\  setup                  Install the pinned Roc compiler and packages
 	\\  new NAME               Create a starter app
 	\\  dev                    Serve the app and reload on edits
 	\\  generate Singular      Add a database-backed feature
 	\\
-	\\Check and build
-	\\  check | test | build | doctor
-	\\  routes | openapi | migrate | sql check | docs
+	\\Inspect an app
+	\\  doctor
+	\\  routes | openapi | migrate | sql check
 	\\
-	\\Use rook help generate for feature options or rook help all for every command.
+	\\Use roc run rook help generate for feature options or roc run rook help all for every command.
 	\\
 
 generate_help =
-	\\usage: rook generate Singular [OPTIONS]
+	\\usage: roc run rook generate Singular [OPTIONS]
 	\\
-	\\  rook generate Order        Add an order form with writes disabled
-	\\  rook generate Note --json  Also expose JSON endpoints
+	\\  roc run rook generate Order        Add an order form with writes disabled
+	\\  roc run rook generate Note --json  Also expose JSON endpoints
 	\\
 	\\  --plural NAME              Override the plural module name
 	\\  --layout feature|context   Keep one module (default) or split out the store
@@ -221,37 +206,20 @@ generate_help =
 	\\
 
 usage =
-	\\usage: rook [-C DIR] COMMAND
-	\\
-	\\  setup                       Install the pinned Roc compiler and packages
+	\\usage: roc run rook [-C DIR] COMMAND
 	\\
 	\\App commands, for the app in DIR (default: the current directory):
-	\\  new NAME                    Create NAME here from the starter (apps/NAME in a Rook checkout)
+	\\  new NAME                    Create NAME with a starter and its libraries
 	\\  generate Singular [--json] [--plural P] [--write-access public|policy|owner]
 	\\           [--layout feature|context] [--scope owner]
 	\\                              Add a database-backed feature to the app
-	\\  check | test                Run the compiler's checks or the app's expectations
-	\\  build [--dev]               Build the app and print where it went; --dev compiles in
-	\\                              seconds, into a slower program
 	\\  dev                         Serve the app, rebuilding and restarting on edits
-	\\  doctor [--production]       Check the compiler and the app, or its production settings
+	\\  doctor [--production]       Check the app or its production settings
 	\\  routes [--public]           Print the app's routes
 	\\  openapi                     Print the app's OpenAPI document
 	\\  migrate --database FILE     Apply the app's migrations to FILE
 	\\  sql check [--database FILE] [PATH...]
 	\\                              Prepare the app's SQL files against its schema
-	\\  docs [build|check] [PATH...]
-	\\                              Export the manual, or check the marked Roc examples
 	\\
-	\\For any Roc file, with no rook.toml:
-	\\  build SOURCE OUTPUT [OPTIONS...]
-	\\                              Build SOURCE unless nothing it reads has changed
-	\\  roc COMMAND SOURCE [OPTIONS...]
-	\\                              Run the pinned compiler with the pinned packages
-	\\
-	\\Repository commands:
-	\\  openapi --stdin TITLE       Print the OpenAPI document of a catalog on stdin
-	\\  export HARNESS MANUAL       Export the manual with the built harness and server
-	\\  bench MANUAL COUNTER [--postgres] | bench-build | bench-chapters BINARY
-	\\  dbos-codegen MANIFEST [--check] | dbos-worker [--test]
+	\\Build, check and test the app with roc build, roc check and roc test.
 	\\

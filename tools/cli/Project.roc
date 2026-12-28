@@ -1,7 +1,9 @@
 import pf.Cmd
+import pf.Env
 import pf.Duration
 import pf.OsStr
 import pf.Path
+import pf.Stderr
 import Files
 import Settings
 
@@ -20,33 +22,47 @@ Project := { dir : Str, settings : Settings, entry : Str, target : Str, dev_targ
 		Ok(Project.{ dir, settings, entry, target, dev_target })
 	}
 
-	build! : Project, Path, [Release, Development] => Try(Str, Str)
-	build! = |app, helper, mode| {
+	build! : Project, [Inspection, Development] => Try(Str, Str)
+	build! = |app, mode| {
 		(target, options) = match mode {
-			Release => (app.target, app.settings.options)
+			Inspection => (app.target, app.settings.options)
 			Development => (app.dev_target, app.settings.dev_options)
 		}
-		compile!(helper, app.entry, target, options)?
+		compile!(app.entry, target, options)?
 		Ok(target)
 	}
 
-	# The build helper also bootstraps this CLI. Use its dependency graph, build lock
-	# and cache so CLI and repository builds agree on when an output is current.
-	compile! : Path, Str, Str, List(Str) => Try({}, Str)
-	compile! = |helper, entry, output, options| {
-		args = ["build", entry, output].concat(options)
-		Cmd.new(helper.to_os_str()).args(args.map(OsStr.from_str)).inherit_stdio().call!().map_err(|_| "Cannot build ${entry}")
+	# Build beside the target. Even a compiler failure that leaves an executable
+	# behind must never replace the last working server.
+	compile! : Str, Str, List(Str) => Try({}, Str)
+	compile! = |entry, output, options| {
+		target = Path.unix(output)
+		parent = target.parent() ? |_| "Invalid output path ${output}"
+		parent.create_all!() ? |_| "Cannot create ${parent.display()}"
+		stage = Env.create_temp_dir_in!(parent, ".scratch-") ? |_| "Cannot stage ${output}"
+		binary = stage.join("server")
+		args = ["build", entry, "--output=${binary.display()}"].concat(options)
+		# Roc prints build progress on stdout. Keep it out of piped inspection data.
+		result = match Cmd.new("roc").args(args.map(OsStr.from_str)).stderr(Inherit).run!() {
+			Ok(build) => {
+				_ = Stderr.write!(build.stdout_utf8_lossy())
+				if (build.status == Exited(0)) binary.rename!(target).map_err(|_| "Cannot publish ${output}") else Err("Cannot build ${entry}.")
+			}
+			Err(_) => Err("Cannot run roc build. Check that roc is on PATH.")
+		}
+		stage.delete_all!() ? |_| "Cannot clean up ${stage.display()}"
+		result
 	}
 
-	inspect! : Project, Path, [Routes, Doctor, Migrate(Str)] => Try(Str, Str)
-	inspect! = |app, helper, hook| {
+	inspect! : Project, [Routes, Doctor, Migrate(Str)] => Try(Str, Str)
+	inspect! = |app, hook| {
 		key = match hook {
 			Routes => "routes"
 			Doctor => "doctor"
 			Migrate(_) => "migrate"
 		}
 		if (!app.settings.hooks.contains(key)) return Err("Declare ${key} in [app].inspect in rook.toml and implement that inspection hook")
-		binary = app.build!(helper, Release)?
+		binary = app.build!(Inspection)?
 		cmd = Cmd.new(OsStr.from_str(binary)).cwd(Path.unix(app.dir)).env("ROOK_INSPECT", OsStr.from_str(key))
 		run = match hook {
 			Migrate(database) => cmd.env("ROOK_SQL_PATH", OsStr.from_str(database))

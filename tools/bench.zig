@@ -152,9 +152,9 @@ fn compilerVersion(repo: Repo) []const u8 {
     return std.mem.trim(u8, result.stdout, " \n");
 }
 
-/// `rook-helper rook bench MANUAL COUNTER [--postgres]`: the manual and the SQLite
+/// `zig build repo -- bench MANUAL COUNTER [--postgres]`: the manual and the SQLite
 /// counter over loopback HTTP, and the PostgreSQL counter when run inside
-/// `rook-helper pg` with --postgres. Writes .build/bench.json or .build/bench-all.json.
+/// `zig build repo -- pg` with --postgres. Writes .build/bench.json or .build/bench-all.json.
 pub fn loopback(repo: Repo, manual_path: []const u8, counter_path: []const u8, postgres: bool) void {
     const docs = repo.absolute(manual_path);
     const counter = repo.absolute(counter_path);
@@ -203,7 +203,7 @@ pub fn loopback(repo: Repo, manual_path: []const u8, counter_path: []const u8, p
         result.put("sqlite", sqlWorkload(repo, counter, &.{ .{ "ROOK_BACKEND", "sqlite" }, .{ "ROOK_DB", db } }, n));
     }
     if (postgres) {
-        const psql = repo.environ.get("PSQL") orelse fail("Run bench --postgres inside rook-helper pg.", .{});
+        const psql = repo.environ.get("PSQL") orelse fail("Run bench --postgres inside zig build repo -- pg.", .{});
         result.put("postgres_transport", str("native"));
         const version = std.process.run(repo.arena, repo.io, .{ .argv = &.{ psql, "-XAtc", "SHOW server_version" }, .environ_map = repo.environ }) catch |err| fail("Cannot run psql: {t}", .{err});
         if (version.term != .exited or version.term.exited != 0) fail("psql failed: {s}", .{version.stderr});
@@ -241,7 +241,7 @@ pub const apps = [_][2][]const u8{
     .{ "temporal", "examples/temporal/main.roc" },
 };
 
-/// `rook-helper rook bench-build`: one cold speed build of each example app, its
+/// `zig build repo -- bench-build`: one cold speed build of each example app, its
 /// launch time and resident memory. Writes .build/bench-build.json.
 pub fn builds(repo: Repo) void {
     const root = repo.root;
@@ -249,14 +249,14 @@ pub fn builds(repo: Repo) void {
     std.Io.Dir.cwd().createDirPath(repo.io, work_parent) catch |err| fail("Cannot create {s}: {t}", .{ work_parent, err });
     const work = Repo.Scratch.create(repo, work_parent);
     defer work.remove(repo);
-    const self = std.process.executablePathAlloc(repo.io, repo.arena) catch |err| fail("Cannot find the rook-helper executable: {t}", .{err});
+    const self = std.process.executablePathAlloc(repo.io, repo.arena) catch |err| fail("Cannot find the repository build process: {t}", .{err});
     const temporal = repo.exists(repo.path(&.{ "platforms", "web", "upstream", "platform", "TemporalRpc.roc" }));
     var results: Object = .{ .arena = repo.arena };
     for (apps) |entry| {
         const name, const source = entry;
         if (std.mem.eql(u8, name, "temporal") and !temporal) continue;
         const binary = std.fs.path.join(repo.arena, &.{ work.path, name }) catch oom();
-        // `rook-helper roc` resolves the pinned packages, then becomes the compiler.
+        // `zig build repo -- roc` resolves the pinned packages, then becomes the compiler.
         const output = std.fmt.allocPrint(repo.arena, "--output={s}", .{binary}) catch oom();
         const start = now(repo.io);
         var child = std.process.spawn(repo.io, .{
@@ -293,11 +293,11 @@ pub fn builds(repo: Repo) void {
     writeReport(repo, "bench-build.json", report.value());
 }
 
-/// `rook-helper rook bench-chapters BINARY`, inside `rook-helper pg`: seed 100 chapters of
+/// `zig build repo -- bench-chapters BINARY`, inside `zig build repo -- pg`: seed 100 chapters of
 /// 24 pages, then time 100 chapter reads with one client and with eight.
 pub fn chapters(repo: Repo, binary_path: []const u8) void {
     const binary = repo.absolute(binary_path);
-    const psql = repo.environ.get("PSQL") orelse fail("Run bench-chapters inside rook-helper pg.", .{});
+    const psql = repo.environ.get("PSQL") orelse fail("Run bench-chapters inside zig build repo -- pg.", .{});
     const sql =
         \\CREATE TABLE chapter_images(manga_id text, chapter_number text, page_number int, s3_key text,
         \\                            PRIMARY KEY(manga_id,chapter_number,page_number));

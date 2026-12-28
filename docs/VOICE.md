@@ -51,4 +51,4 @@ Grow the same example across chapters. Show what changed, how to see it, and whe
 - Walk the example in order. Does every command have a place to run and a result to check?
 - Check the promise against the code: who owns it, what are the exceptions, and does it still hold after a retry?
 - Keep existing page URLs stable. If a concept moves, leave a link where readers used to find it.
-- Run `rook docs check` for checked examples and `zig build rook/docs` for the published routes and links. Say what wasn't run.
+- Run `zig build rook/test-docs` for checked examples and `zig build rook/docs` for the published routes and links. Say what wasn't run.

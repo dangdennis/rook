@@ -30,17 +30,17 @@ Catalog :: [].{
 		Ok({ text, actions })
 	}
 
-	openapi! : Str, Str, List(Action) => Try(Try(Str, Str), Str)
-	openapi! = |helper, title, actions| {
-		result = Tool.run!(helper, ["rook", "openapi", "--stdin", title], Json.to_str(actions))?
+	openapi! : Str, List(Action) => Try(Try(Str, Str), Str)
+	openapi! = |title, actions| {
+		result = Tool.framework!(["openapi", "--stdin", title], Json.to_str(actions))?
 		Ok(if (result.ok) Ok(result.stdout) else Err(result.stderr))
 	}
 
-	spec! : Str, Str, List(Action) => Try(Value, Str)
-	spec! = |helper, title, actions| {
-		match openapi!(helper, title, actions)? {
+	spec! : Str, List(Action) => Try(Value, Str)
+	spec! = |title, actions| {
+		match openapi!(title, actions)? {
 			Ok(text) => Value.parse(text).map_err(|err| "Not an OpenAPI document (${err}): ${text}")
-			Err(message) => Err("rook openapi rejected the catalog: ${message}")
+			Err(message) => Err("roc run rook openapi rejected the catalog: ${message}")
 		}
 	}
 

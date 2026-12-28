@@ -8,9 +8,9 @@ import Files
 import Project
 
 Examples :: [].{
-	check! : Path, List(Str) => Try({}, Str)
-	check! = |helper, paths| {
-		root = Files.root!()?
+	check! : List(Str) => Try({}, Str)
+	check! = |paths| {
+		root = Files.checkout!()?
 		cwd = Files.cwd!()?
 		template = Files.read!("${root}/tools/templates/simple.roc", 1048576)?
 		sources = if (paths.is_empty()) defaults!(root)? else paths.map(|path| Files.resolve(cwd, path))
@@ -28,7 +28,7 @@ Examples :: [].{
 						$app = source
 					}
 					stage = Env.create_temp_dir_in!(Path.unix(root).join("tests"), ".scratch-") ? |_| "Cannot stage the example"
-					result = run!(helper, root, stage, source, example)
+					result = run!(root, stage, source, example)
 					stage.delete_all!() ? |_| "Cannot clean up ${stage.display()}"
 					result ? |problem| "${label}: ${problem}"
 					$count = $count + 1
@@ -115,16 +115,16 @@ render = |example, template, app| {
 	}
 }
 
-run! : Path, Str, Path, Str, Example => Try({}, Str)
-run! = |helper, root, stage, source, example| {
+run! : Str, Path, Str, Example => Try({}, Str)
+run! = |root, stage, source, example| {
 	main = stage.join("main.roc").display()
 	Files.write!(main, source)?
 	op = if (example.mode == Test) "test" else "check"
-	cmd = Cmd.new(helper.to_os_str()).cwd(Path.unix(root)).args(["roc", op, main, "--no-cache"].map(OsStr.from_str))
+	cmd = Cmd.new("roc").args([op, main, "--no-cache"].map(OsStr.from_str)).cwd(Path.unix(root))
 	match example.mode {
 		Http => {
 			binary = stage.join("test")
-			Project.compile!(helper, main, binary.display(), ["--opt=speed"])?
+			Project.compile!(main, binary.display(), ["--opt=speed"])?
 			output = Cmd.new(binary.to_os_str()).cwd(Path.unix(root)).timeout(Duration.seconds(30)).run!() ? |_| "Cannot run the test"
 			if (output.status != Exited(0)) return Err("The HTTP test failed:\n${output.stdout_utf8_lossy()}${output.stderr_utf8_lossy()}")
 			Ok({})

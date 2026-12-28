@@ -1,6 +1,6 @@
 # Set up your checkout
 
-You need a checkout of Rook's repository to run its examples or to change Rook. To build an app of your own, use the download in [Run your first app](quickstart.md) instead.
+You need a checkout of Rook's repository to run its examples or to change Rook. To build an app of your own, follow [Run your first app](quickstart.md) instead.
 
 ## Install the tools
 
@@ -10,7 +10,7 @@ Clone the repository. With [mise](https://mise.jdx.dev/getting-started.html) ins
 mise trust && mise run setup
 ```
 
-That installs Zig 0.17.0, the pinned Roc compiler and every Roc package. If you don't activate mise in your shell, put `mise exec --` in front of each `zig build` command in this manual. Without mise, install Zig 0.17.0 yourself and run `zig build setup tools`.
+That installs Zig 0.17.0, the pinned Roc compiler and every Roc package. If you don't activate mise in your shell, put `mise exec --` in front of each `zig build` command in this manual. Without mise, install Zig 0.17.0 yourself and run `zig build setup`.
 
 Rook's web platform targets Linux x86-64 and macOS on Apple silicon, and it's in the checkout, in `platforms/web/dist`. For a source-built host, see the [native platform notes](../../platforms/web/README.md).
 
@@ -26,7 +26,7 @@ It listens on [http://127.0.0.1:8000/orders](http://127.0.0.1:8000/orders), wher
 
 ## Build it from scratch
 
-[Run your first app](quickstart.md) and [Create your first order](features.md) build the shop with a downloaded release. From a checkout, `./zig-out/bin/rook new NAME` creates the app in `apps/NAME`.
+[Run your first app](quickstart.md) and [Create your first order](features.md) use the installed app. To try the source directly, run `./scripts/roc run tools/cli/main.roc new NAME` from the checkout root. This creates `apps/NAME` with imports pointing at the checkout's libraries.
 
 ## Run the smoke test
 

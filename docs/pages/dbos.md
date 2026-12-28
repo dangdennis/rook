@@ -23,7 +23,7 @@ Use `Dbos.enqueue_and_send!` to enqueue a workflow and send a message in one rou
 
 ## Use the native Rust SDK
 
-Use `pf.Dbos` to run a worker through the official DBOS Rust SDK. The integration pins SDK 0.6.0, a pre-production release. Pick it with `zig build web/native-dbos`, or `rook-helper web-prepare --dbos ../rook-native`, as the [platform guide](../../platforms/web/README.md) explains. Apps that don't choose it don't carry its dependencies.
+Use `pf.Dbos` to run a worker through the official DBOS Rust SDK. The integration pins SDK 0.6.0, a pre-production release. Pick it with `zig build web/native-dbos`, or `zig build repo -- web-prepare --dbos ../rook-native`, as the [platform guide](../../platforms/web/README.md) explains. Apps that don't choose it don't carry its dependencies.
 
 ```roc
 import Jobs

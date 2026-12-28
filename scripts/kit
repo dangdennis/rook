@@ -1,27 +1,50 @@
 #!/bin/sh
-# `zig build kit`: pack what an app outside this repository needs, once per
-# system, from the committed files and both binaries in OUTPUT/SYSTEM/.
-# Each archive unpacks to rook-VERSION/, and SHA256SUMS
-# names them all. libraries/rook-worker compiles against platforms/ and scripts/roc.
+# Make the installable source bundle. No native build or release server needed.
 set -eu
 cd "$(dirname "$0")/.."
-output=$1
-version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
-rm -f "$output"/*.tar.gz "$output/SHA256SUMS"
-for system in linux-x86_64 macos-arm64; do
-	archive="$output/rook-$version-$system.tar.gz"
-	# The commit's own time, so packing a commit twice gives the same bytes.
-	git archive --format=tar --mtime="$(git log -1 --format=%cI)" \
-		--prefix="rook-$version/bin/" --add-file="$output/$system/rook" \
-		--add-file="$output/$system/rook-helper" \
-		--prefix="rook-$version/" HEAD \
-		.roc-version LICENSE README.md docs/releases.md docs/roc-bugs.md \
-		libraries toolchain.json tools/README.md tools/templates \
-		platforms/common platforms/web/dbos/linear platforms/web/dbos/replay.rs \
-		platforms/web/package.json scripts/roc |
-		gzip -n >"$archive"
+install=no
+if [ "${1:-}" = --install ]; then install=yes; shift; fi
+output=${1:-zig-out/kit}
+mkdir -p "$output"
+root=$PWD
+out=$(cd "$output" && pwd)
+roc=${ROC:-roc}
+if [ -z "${ROC:-}" ] && [ -x .tools/roc/roc ]; then roc="$PWD/scripts/roc"; fi
+export LC_ALL=C
+expected="Roc compiler version $(cat .roc-version)"
+if [ "$("$roc" version)" != "$expected" ]; then
+    echo "Use $expected to bundle Rook." >&2
+    exit 1
+fi
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+cp tools/cli/*.roc "$stage/"
+sed 's|"../../libraries/rook/main.roc"|"libraries/rook/main.roc"|' tools/cli/main.roc >"$stage/main.roc"
+mkdir -p "$stage/tools/templates" "$stage/libraries"
+for template in simple.roc main.roc Feature.roc.tmpl api.endpoints api.routes api.schemas owner.routes owner.store resource.store; do
+    cp "tools/templates/$template" "$stage/tools/templates/"
 done
-cd "$output"
-if command -v sha256sum >/dev/null; then sha256sum ./*.tar.gz; else shasum -a 256 ./*.tar.gz; fi |
-	sed 's|\./||' >SHA256SUMS
-cat SHA256SUMS
+cp LICENSE "$stage/libraries/"
+# A new app vendors the sources it needs, including the SQL generator's imports.
+for package in rook rook-log rook-server rook-sql; do
+    mkdir -p "$stage/libraries/$package"
+    cp "libraries/$package/"*.roc "$stage/libraries/$package/"
+done
+for package in check plan; do
+    mkdir -p "$stage/libraries/rook-sql/$package"
+    cp "libraries/rook-sql/$package/"*.roc "$stage/libraries/rook-sql/$package/"
+done
+mkdir "$stage/out"
+cd "$stage"
+"$roc" check main.roc
+"$roc" bundle --output-dir out main.roc tools/templates/* libraries/LICENSE libraries/*/*.roc libraries/rook-sql/*/*.roc
+
+set -- out/*.tar.zst
+archive=$(basename "$1")
+cp "$1" "$out/$archive"
+printf '%s\n' "$archive" >"$out/bundle"
+
+if [ "$install" = yes ]; then
+    cd "$root"
+    "$roc" run tools/install/main.roc "$out/$archive"
+fi

@@ -6,7 +6,7 @@ import Tool
 
 PostgresPackage :: [].{
 	run! : Str => Try({}, Str)
-	run! = |helper| {
+	run! = |repo| {
 		release : { repository : Str, tag : Str, asset : Str }
 		release = Json.parse(Tool.read!("platforms/web/package.json")?) ? |_| "platforms/web/package.json names no release"
 		host = "https://github.com/${release.repository}/releases/download/${release.tag}/${release.asset}"
@@ -17,7 +17,7 @@ PostgresPackage :: [].{
 					Tool.copy_dir!("libraries/${library}", "${dir}/vendor/${library}")?
 				}
 				Tool.write!("${dir}/main.roc", source.replace_each("__PLATFORM__", host))?
-				Tool.call!(helper, ["build", "${dir}/main.roc", "${dir}/reader"])?
+				Tool.call!(repo, ["build", "${dir}/main.roc", "${dir}/reader"])?
 				output =
 					Server.command!("${dir}/reader", [], [("PATH", ""), ("PSQL", "")])
 						.cwd(Tool.path(dir))

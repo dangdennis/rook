@@ -7,27 +7,27 @@ import Value
 
 Routes :: [].{
 	run! : Str => Try({}, Str)
-	run! = |helper| {
+	run! = |repo| {
 		binary = ".build/fluent-route-tests"
 		catalog = Catalog.inspect!(binary, [])?
 		actions = catalog.actions
-		spec = Catalog.spec!(helper, "routes", actions)?
+		spec = Catalog.spec!("routes", actions)?
 		view = Catalog.at(spec, ["/versions/{owner}/{rev}/files/{file}/view", "post", "parameters"])?
 		params = Value.items(view)
 		Check.that!("a nested route's parameters are in order", params.map(|p| Value.text_at(p, ["name"])) == ["owner", "rev", "file"], Str.inspect(view))?
 		Check.that!("and all required path parameters", params.all(|p| Value.matches(p, ["in"], "\"path\"") and Value.matches(p, ["required"], "true")), Str.inspect(view))?
 		Check.that!("with the revision's integer schema", Value.matches(view, ["1", "schema", "type"], "\"integer\"") and Value.matches(view, ["1", "schema", "minimum"], "0"), Str.inspect(view))?
-		rejections!(helper, actions)?
+		rejections!(actions)?
 		Check.that!("a wildcard is marked", Value.matches(spec, ["paths", "/api/v1/files/{tail}", "get", "parameters", "0", "x-rook-wildcard"], "true"), Str.inspect(Catalog.at(spec, ["/api/v1/files/{tail}"])))?
 		Check.that!("any method is x-rook-any", Value.defines(spec, ["paths", "/api/v1/ping", "x-rook-any"]), Str.inspect(Catalog.at(spec, ["/api/v1/ping"])))?
 		Server.with!(binary, [], |port| round_trips!(port))?
-		compiler!(helper)?
+		compiler!(repo)?
 		Check.say!("Passed fluent route round trips, captures, OpenAPI, method checks, rejected literals and a rejected type swap.")?
-		templates!(helper)
+		templates!(repo)
 	}
 }
 
-rejections! = |helper, actions| {
+rejections! = |actions| {
 	base = actions.find_first(|a| a.path.starts_with("/versions/")) ? |_| "No /versions/ route in the catalog"
 	json_content = { media: "application/json", schema: "{\"type\":\"string\"}" }
 	response = { status: 200, location: False, content: [json_content] }
@@ -41,14 +41,14 @@ rejections! = |helper, actions| {
 		({ ..base, body: [{ ..json_content, schema: closed }] }, "closed schema"),
 		({ ..base, query: [param, param] }, "Duplicate parameter"),
 	] {
-		result = Catalog.openapi!(helper, "routes", [action])?
+		result = Catalog.openapi!("routes", [action])?
 		rejected = match result {
 			Ok(_) => Bool.False
 			Err(message) => message.contains(diagnostic)
 		}
 		Check.that!("openapi rejects: ${diagnostic}", rejected, Str.inspect(result))?
 	}
-	open = Catalog.openapi!(helper, "open record", [{ ..base, body: [{ ..json_content, schema: "{\"required\":[\"title\"]}" }] }])?
+	open = Catalog.openapi!("open record", [{ ..base, body: [{ ..json_content, schema: "{\"required\":[\"title\"]}" }] }])?
 	Check.that!("openapi accepts an open record with a required field", open.is_ok(), Str.inspect(open))
 }
 
@@ -137,7 +137,7 @@ round_trips! = |port| {
 	Check.that!("an empty segment is 404", Client.status!(port, "POST", "/versions/one/2/files//view", "", [])? == 404, "")
 }
 
-compiler! = |helper| {
+compiler! = |repo| {
 	source = Tool.read!("tests/routes/main.roc")?
 	layers = Tool.read!("tests/routes/layers.roc")?
 	Tool.scratch_in!(
@@ -147,7 +147,7 @@ compiler! = |helper| {
 			probe = "${dir}/main.roc"
 			check! = |text, command, options| {
 				Tool.write!(probe, text)?
-				result = Tool.run!(helper, ["roc", command, probe].concat(options), "")?
+				result = Tool.run!(repo, ["roc", command, probe].concat(options), "")?
 				Ok((result.ok, result.output))
 			}
 			form = "${source}\nlogin_form = Route.post(\"/login\").body(Body.text_form({ username: \"\" }))\nwrong_name = login_form.form_target().names.usernam\n"
@@ -228,7 +228,7 @@ compiler! = |helper| {
 	)
 }
 
-templates! = |helper| {
+templates! = |repo| {
 	for template in ["simple.roc", "main.roc"] {
 		starter = Tool.read!("tools/templates/${template}")?
 		Tool.scratch_in!(
@@ -239,7 +239,7 @@ templates! = |helper| {
 				for (method, valid) in [("get", Bool.False), ("post", Bool.True)] {
 					action = "Route.${method}(\"/hello\").capture_with(\"other\", Route.text).handle(greet!)"
 					Tool.write!(probe, starter.replace_each("[hello.handle(greet!)]", "[hello.handle(greet!), ${action}]"))?
-					result = Tool.run!(helper, ["roc", "build", probe, "--output=${dir}/probe"], "")?
+					result = Tool.run!(repo, ["roc", "build", probe, "--output=${dir}/probe"], "")?
 					if valid {
 						Check.that!("the ${template} starter builds with a second route on POST", result.ok, result.output)?
 					} else {

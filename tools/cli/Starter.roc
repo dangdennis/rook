@@ -4,27 +4,30 @@ import pf.Path
 import pf.Stdout
 
 Starter :: [].{
-	create! : Str => Try({}, Str)
-	create! = |name| {
+	create! : Str, Str => Try({}, Str)
+	create! = |root, name| {
 		if (!valid_name(name)) return Err("Supply an app name using lowercase letters, numbers, hyphens or underscores.")
-		root = Files.root!()?
 		cwd = Env.cwd!() ? |_| "Cannot read the current directory"
 		here = cwd.to_str() ? |_| "The current directory must be valid UTF-8"
-		parent = if (here == root or here.starts_with("${root}/")) Path.unix(root).join("apps") else cwd
+		local = here == root or here.starts_with("${root}/")
+		parent = if (local) Path.unix(root).join("apps") else cwd
 		dir = parent.join(name)
 		template = Path.unix(root).join("tools/templates/simple.roc")
 		bytes = template.read_bytes!() ? |_| "Cannot read ${template.display()}"
 		text = Str.from_utf8(bytes) ? |_| "Invalid starter template"
 		named = Str.join_with(text.split_on("__APP__"), name)
-		libraries = relative(dir.display(), "${root}/libraries")
+		libraries = if (local) relative(dir.display(), "${root}/libraries") else "vendor/rook"
 		main = Str.join_with(named.split_on("../../libraries"), libraries)
 		parent.create_all!() ? |_| "Cannot create ${parent.display()}"
 		# Only write inside a directory we created exclusively.
 		dir.create_dir!() ? |_| "Cannot create ${dir.display()}. Check that it does not already exist."
+		if !local {
+			dir.join("vendor").create_dir!() ? |_| "Cannot create vendor/"
+			Path.unix(root).join("libraries").copy_dir!(dir.join(libraries)) ? |_| "Cannot copy Rook sources"
+		}
 		dir.join("main.roc").write_bytes!(main.to_utf8()) ? |_| "Cannot write main.roc"
 		dir.join("rook.toml").write_bytes!(manifest.to_utf8()) ? |_| "Cannot write rook.toml"
-		invoked = Env.program_name!().map_ok(|program| program.display()) ?? "rook"
-		Stdout.write!("Created ${dir.display()}. Serve it with:\n\n  ${invoked} -C ${dir.display()} dev\n\nThen open http://127.0.0.1:3000/hello/you\n").map_err(|_| "Cannot write starter instructions")
+		Stdout.write!("Created ${dir.display()}. Serve it with:\n\n  cd \"${dir.display()}\"\n  roc run rook dev\n\nThen open http://127.0.0.1:3000/hello/you\n").map_err(|_| "Cannot write starter instructions")
 	}
 }
 

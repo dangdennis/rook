@@ -150,7 +150,7 @@ Manual :: [].{
 								brand,
 								Html.button([Attr.class("search-trigger"), Attr.flag("data-open-search"), Attr.type_("button")], [Html.span([], [Html.text("Search")]), Html.element("kbd", [], [Html.text("Ctrl K")])]),
 								Html.nav([Attr.aria("label", "Documentation")], groups),
-								Html.p([Attr.class("sidebar-foot")], [Html.text("Rook for Roc nightly")]),
+								Html.p([Attr.class("sidebar-foot")], [Html.text("Rook 0.3.0 · Roc nightly")]),
 							],
 						),
 						Html.main(

@@ -20,13 +20,10 @@ Install [Roc nightly-2026-12-26-fe36e5c](https://github.com/roc-lang/nightlies/r
 and put `roc` on your PATH. Rook apps run on Linux x86-64 and macOS 11 or later
 on Apple silicon.
 
-For a [release](https://github.com/dangdennis/rook/releases) with a source
-bundle, copy its `roc install rook` command, including the full hashed URL.
-For a checkout, follow the [contributor guide](CONTRIBUTING.md).
-
-In a directory where you keep your projects, run
+Install [Rook 0.3.0](https://github.com/dangdennis/rook/releases/tag/v0.3.0) and create a project.
 
 ```sh
+roc install rook https://github.com/dangdennis/rook/releases/download/v0.3.0/rsRqQaoadJtAUFSgAu6hh3fEdZf9Wjyqo7PTW1kaz6m.tar.zst
 roc run rook new shop
 cd shop
 roc check
@@ -56,10 +53,8 @@ request must pass, and `mise run doctor` says what is missing.
 ## Use one library
 
 `rook`, `rook-log`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace`, `llm` and
-`stripe` need no platform, so any Roc 0.1.0 app can import one by its URL, on
-basic-cli for example, with nothing to unpack. Each has its own
-[release](https://github.com/dangdennis/rook/releases), such as `rook-mail-0.2.0`,
-with the URL and a whole program to copy. See
+`stripe` work on any Roc platform. Each library's [release](https://github.com/dangdennis/rook/releases)
+includes its import URL and a complete example. See
 [Import one library by URL](docs/pages/packages.md#import-one-library-by-url).
 
 ## Where things go

@@ -31,18 +31,18 @@ These libraries need no platform, so any Roc app can use one without the rest of
 
 `rook`, `rook-log`, `rook-mail`, `rook-mcp`, `rook-s3`, `rook-trace`, `llm` and `stripe`
 
-Each version of each library is a [release](https://github.com/dangdennis/rook/releases) of its own, such as `rook-mail-0.2.0`. Its notes give the URL and a whole program that uses it. Put the URL in your app's header:
+Each version of each library is a [release](https://github.com/dangdennis/rook/releases) of its own, such as `rook-mail-0.3.0`. Its notes give the URL and a whole program that uses it. Put the URL in your app's header:
 
 ```text
-mail: "https://github.com/dangdennis/rook/releases/download/rook-mail-0.2.0/HASH.tar.zst",
-rook: "https://github.com/dangdennis/rook/releases/download/rook-0.2.0/HASH.tar.zst",
+mail: "https://github.com/dangdennis/rook/releases/download/rook-mail-0.3.0/7rpfXYryPsqxf9CVu6pN432nxx5faFa813x4eX6MpDaU.tar.zst",
+rook: "https://github.com/dangdennis/rook/releases/download/rook-0.3.0/9fKELTHaLBRqZQWRidEmswTueNToFs6r4sJnC4yapwc.tar.zst",
 ```
 
-`HASH` is the hash of the contents, and Roc refuses an archive that does not match it. Roc also downloads the packages that a library names itself.
+The filename contains a hash of the archive contents. Roc verifies it before loading the library. Roc also downloads the packages that a library names itself.
 
 Take every Rook URL in an app from the same version, so that they share one `rook`. With two versions, a `rook.Io` from one is a different type from a `rook.Io` of the other. Generated apps use the local libraries in `vendor/rook`. Keep those imports together so the app and its server share a single `rook` package.
 
-The other libraries run on Rook's web platform or link native code, so they come only with a Rook release.
+For packages that use the web platform or link native code, start with the [matching source tree](https://github.com/dangdennis/rook/tree/v0.3.0/libraries).
 
 ## Platforms
 

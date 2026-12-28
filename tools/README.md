@@ -4,9 +4,7 @@ Build a server-rendered Roc app with Rook. Add SQL, durable steps or a workflow 
 
 ## Use Rook from Roc
 
-Install the compiler version in [`.roc-version`](../.roc-version). Copy the
-`roc install rook` command from the [release](https://github.com/dangdennis/rook/releases)
-that provides a Roc source bundle.
+Install the compiler version in [`.roc-version`](../.roc-version). Follow the [quickstart](../docs/pages/quickstart.md) to install Rook from GitHub Releases.
 
 ```sh
 roc run rook new billing

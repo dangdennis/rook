@@ -42,8 +42,6 @@ ManagedAgents :: { api_key : Wire.ApiKey, base_url : Wire.BaseUrl, timeout_ms : 
 		to_str : Id(kind) -> Str
 		to_str = |id| id.text
 
-		# No annotation: Roc 0.1.0 crashes lowering an annotated `is_eq` on a type with
-		# a phantom parameter.
 		is_eq = |a, b| a.text == b.text
 	}
 

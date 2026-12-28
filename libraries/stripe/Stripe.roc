@@ -83,8 +83,6 @@ Stripe :: { key : Stripe.SecretKey, base_url : Str, account : [Platform, Connect
 		to_str : Id(kind) -> Str
 		to_str = |id| id.text
 
-		# No annotation: Roc 0.1.0 crashes lowering an annotated `is_eq` on a
-		# type with a phantom parameter.
 		is_eq = |a, b| a.text == b.text
 	}
 

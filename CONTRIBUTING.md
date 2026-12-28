@@ -16,8 +16,7 @@ version is pinned: tools in [`mise.toml`](mise.toml), the Roc compiler in
 [`toolchain.json`](toolchain.json), and each Roc package by the hash in its
 URL. Once setup has run, building and testing Roc code needs no network.
 Use `./scripts/roc run tools/cli/main.roc help` to run the source app.
-`zig build kit-test` exercises `roc install rook` and `roc run rook` in an
-isolated install directory.
+`zig build kit-test` checks the bundle and runs the source app against a temporary project.
 
 Working on a heavier area? Add its tools:
 

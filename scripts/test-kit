@@ -1,9 +1,10 @@
 #!/bin/sh
-# Install a single source bundle, then use Roc from outside the checkout.
+# Verify the bundle and exercise a portable project from outside the checkout.
 set -eu
 cd "$(dirname "$0")/.."
 root=$PWD
-archive="$root/$1/$(cat "$1/bundle")"
+kit=$(cd "$1" && pwd)
+archive=$(cat "$kit/bundle")
 work=$(mktemp -d)
 server=
 stop_server() {
@@ -16,65 +17,68 @@ stop_server() {
 }
 trap 'if [ -n "$server" ]; then stop_server; fi; rm -rf "$work"' EXIT
 export HOME="$work" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache"
-# Reuse only the verified public dependencies, including the pre-release
-# web host on release CI. No system compiler or global installs are needed.
-mkdir -p "$work/cache/roc/packages" "$work/blocked"
-for package in .cache/roc/packages/*; do
-	[ -d "$package" ] || continue
-	ln -s "$root/$package" "$work/cache/roc/packages/"
-done
+mkdir -p "$work/blocked" "$work/project"
 export PATH="$work/blocked:$root/.tools/roc:$PATH" ROOK_TOOL_LOG="$work/tool.log"
 for tool in zig cargo rustc rook; do
 	printf '#!/bin/sh\necho "$0" >> "$ROOK_TOOL_LOG"\nexit 1\n' >"$work/blocked/$tool"
 	chmod +x "$work/blocked/$tool"
 done
-# A compiler that exits before connecting must not cause a TCP timeout.
-if roc run tools/install/main.roc "$archive" false >"$work/refusal.log" 2>&1; then
-	echo "Installer accepted a failed compiler" >&2
+mkdir -p "$work/cache/roc/packages"
+for package in .cache/roc/packages/*; do
+	[ -d "$package" ] || continue
+	ln -s "$root/$package" "$work/cache/roc/packages/"
+done
+(cd "$work" && roc unbundle "$kit/$archive")
+source="$work/${archive%.tar.zst}"
+roc check "$source/main.roc"
+cmp LICENSE "$source/LICENSE"
+diff -r tools/templates "$source/tools/templates"
+if find "$source" -type f ! -name '*.roc' ! -path "$source/tools/templates/*" ! -name LICENSE | grep .; then
+	echo "Unexpected file in the source bundle" >&2
 	exit 1
 fi
-grep -q 'InstallFailed' "$work/refusal.log" || { cat "$work/refusal.log" >&2; exit 1; }
-roc run tools/install/main.roc "$archive"
-mkdir "$work/project" "$work/source"
-roc run tools/cli/main.roc -C "$work/source" new shop
-cd "$work/project"
-roc run rook help generate | grep -q -- '--scope owner'
-roc run rook help all | grep -q 'roc build'
-roc run rook new shop
-diff -r "$work/source/shop" shop
-cmp "$root/LICENSE" shop/vendor/rook/LICENSE
-grep -q '"vendor/rook/rook/main.roc"' shop/main.roc
-cp shop/main.roc original.roc
-if roc run rook new shop || roc run rook --directory shop generate Order --scope owner --write-access public; then
+entry="$root/tools/cli/main.roc"
+project="$work/project"
+roc run "$entry" help generate | grep -q -- '--scope owner'
+roc run "$entry" help all | grep -q 'roc build'
+roc run "$entry" -C "$project" new shop
+cmp "$root/LICENSE" "$project/shop/vendor/rook/LICENSE"
+for package in "$source"/libraries/*; do
+	diff -r "$package" "$project/shop/vendor/rook/$(basename "$package")"
+done
+grep -q '"vendor/rook/rook/main.roc"' "$project/shop/main.roc"
+cp "$project/shop/main.roc" "$work/original.roc"
+if roc run "$entry" -C "$project" new shop || roc run "$entry" --directory "$project/shop" generate Order --scope owner --write-access public; then
 	echo "Expected the CLI to refuse an existing app or an unsafe access policy" >&2
 	exit 1
 fi
-cmp original.roc shop/main.roc
-roc run rook -C shop generate Order --json --write-access public
-(cd shop && roc check && roc test && roc build)
+cmp "$work/original.roc" "$project/shop/main.roc"
+roc run "$entry" -C "$project/shop" generate Order --json --write-access public
+cd "$project"
+(cd shop && export XDG_DATA_HOME="$work/build-data" && roc check && roc test && roc build)
 [ -x shop/main ]
 cp shop/main production
 cp shop/rook.toml original.toml
 sed '/^\[app\]/a\
 output = "main"
 ' original.toml >shop/rook.toml
-if roc run rook -C shop routes >output.log 2>&1; then
+if roc run "$entry" -C shop routes >output.log 2>&1; then
 	echo "Unexpectedly accepted a custom inspection target" >&2
 	exit 1
 fi
-grep -q 'Remove app.output' output.log
+grep -q 'unknown setting app.output' output.log
 cmp production shop/main
 mv original.toml shop/rook.toml
-roc run rook -C shop doctor
+roc run "$entry" -C shop doctor
 # Starters apply migrations on startup. A separate migration command
 # requires an explicit inspection hook and must fail before touching the file.
-if roc run rook -C shop migrate --database smoke.sqlite; then
+if roc run "$entry" -C shop migrate --database smoke.sqlite; then
 	echo "Accepted an undeclared migration hook" >&2
 	exit 1
 fi
 [ ! -e shop/smoke.sqlite ]
-roc run rook -C shop routes | grep /orders
-roc run rook -C shop openapi >openapi.json
+roc run "$entry" -C shop routes | grep /orders
+roc run "$entry" -C shop openapi >openapi.json
 [ "$(head -c 1 openapi.json)" = '{' ]
 grep -q '"/api/orders"' openapi.json
 [ -x shop/.rook/inspect ]
@@ -85,11 +89,11 @@ cmp production shop/main
 : >"empty db.sqlite"
 printf '%s\n' 'CREATE TABLE orders(id INTEGER)' >create.sql
 printf '%s\n' "SELECT :id, '?' /* ? */" >query.sql
-roc run rook sql check --database "empty db.sqlite" create.sql query.sql
+roc run "$entry" sql check --database "empty db.sqlite" create.sql query.sql
 [ ! -s "empty db.sqlite" ]
 for sql in 'SELECT * FROM orders' 'SELECT ?1' 'SELECT 1; SELECT 2' '-- empty'; do
 	printf '%s\n' "$sql" >bad.sql
-	if roc run rook sql check --database "empty db.sqlite" bad.sql; then
+	if roc run "$entry" sql check --database "empty db.sqlite" bad.sql; then
 		echo "Unexpectedly accepted $sql" >&2
 		exit 1
 	fi
@@ -120,7 +124,7 @@ serves() {
 serves "$PWD/shop/main"
 # Exercise the supervisor, including broken edits and a change of watch roots.
 sed 's/Hello, /Alternate, /' shop/main.roc >shop/other.roc
-ROOK_PORT=$port roc run rook -C shop dev >dev.log 2>&1 &
+ROOK_PORT=$port roc run "$entry" -C shop dev >dev.log 2>&1 &
 server=$!
 await_page() {
 	tries=0
@@ -174,4 +178,4 @@ if [ -s "$ROOK_TOOL_LOG" ]; then
 	cat "$ROOK_TOOL_LOG" >&2
 	exit 1
 fi
-echo "An app outside the repository runs on $(basename "$archive")"
+echo "Verified $archive"

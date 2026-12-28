@@ -12,7 +12,6 @@ const BuildGraph = @import("build/BuildGraph.zig");
 const check_roots = [_][]const u8{
     "tools/cli/main.roc",
     "tools/docs/main.roc",
-    "tools/install/main.roc",
     "libraries/rook/main.roc",
     "libraries/rook-server/main.roc",
     "libraries/rook-log/main.roc",
@@ -44,7 +43,6 @@ const check_roots = [_][]const u8{
 const test_roots = [_][]const u8{
     "tools/cli/main.roc",
     "tools/docs/main.roc",
-    "tools/install/main.roc",
     "libraries/rook/main.roc",
     "libraries/rook-server/main.roc",
     "libraries/rook-log/main.roc",
@@ -104,7 +102,7 @@ pub fn build(b: *Build) void {
     r.top("kit", "Bundle the app for roc install rook", &.{kit});
     const kit_test = r.exec(&.{ "scripts/test-kit", "zig-out/kit" });
     kit_test.dependOn(kit);
-    r.top("kit-test", "Create, build and serve an app outside the repository with the packed kit (needs the network)", &.{kit_test});
+    r.top("kit-test", "Verify the Roc bundle and exercise an external starter from source", &.{kit_test});
 
     // The libraries that need no platform, for any Roc app to import by URL.
     const packages = r.exec(&.{ "scripts/packages", "zig-out/packages" });

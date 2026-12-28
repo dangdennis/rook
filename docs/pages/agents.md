@@ -35,7 +35,7 @@ Some routes can't be tools: one that answers HTML, takes a file, or has the same
 
 ## Ask the person
 
-`OAuth.routes` answers the requests that agents make on their own: finding your app's sign-in, registering, and trading codes for tokens. Anyone can register an agent, so releases after 0.2.0 give each address 60 an hour. Behind a proxy, that needs the `proxy` setting in [Deploy a Rook app](operations.md#behind-a-proxy). The page that asks the person is yours, at `/oauth/authorize`, behind your own login.
+`OAuth.routes` answers the requests that agents make on their own: finding your app's sign-in, registering, and trading codes for tokens. Anyone can register an agent. Rook limits each address to 60 registrations per hour. Behind a proxy, that needs the `proxy` setting in [Deploy a Rook app](operations.md#behind-a-proxy). The page that asks the person is yours, at `/oauth/authorize`, behind your own login.
 
 1. `OAuth.consent!` checks the agent's request. If it gives `Refused`, show the message. Never send the person on: a bad request may name an address nobody checked.
 2. Show `client_name` with `host`, and the scopes. Anyone can call their agent anything, so the host is what tells the person where access goes. When `is_local` is true, it goes to a program on their computer.

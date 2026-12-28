@@ -4,17 +4,12 @@ Rook extends basic-webserver 0.22.0 with a native PostgreSQL pool, WebAuthn, Arg
 
 ## Memory allocation
 
-New Linux x86-64 musl builds of the native web host link mimalloc 2.3.2
+Linux x86-64 musl builds of the native web host link mimalloc 2.3.2
 through the pinned `libmimalloc-sys` crate. Its C overrides cover Roc,
-Rust and native dependencies in the same executable. The build disables
-mimalloc's transparent huge page requests because they increased resident
-memory substantially in the server's fixed worker pool. It uses the
-standard allocator checks. Level 4 secure mode had a larger working set
-in the same workload.
+Rust and native dependencies in the same executable. The worker pool uses standard allocator checks
+with transparent huge page requests disabled.
 
-The change takes effect when you rebuild the native platform and relink
-the app. Existing binaries and the previously published package keep
-their original allocator. The platform package verification step uses
+The platform package verification step uses
 `nm` from binutils to check that the final executable resolves `malloc`,
 `calloc`, `realloc` and `free` to mimalloc together. The deployed app
 needs no extra shared library. On macOS the host uses the system allocator.

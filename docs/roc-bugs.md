@@ -145,11 +145,9 @@ stops `roc check --no-cache` and `roc test` with a trap. Nightlies before
    level, even to skip a field. About 4,000 levels (an 8 KB body) overflowed a
    handler's stack and stopped the server. `Req.json` checks the depth first
    (512 levels). Never give untrusted JSON to `Json.parse` directly.
-9. **The web platform's Rust glue needs compiler changes newer than 0.1.0**:
-   roc-lang/roc#10530 (consuming tagged-union projections and erased-callable
-   reuse; without it a build can abort with `bad allocation magic` after
-   repeated Datastar actions on one connection) and roc-lang/roc#10602 (local
-   type-module imports). The platform makes its glue with a nightly.
+9. **Generate Rust glue with the pinned nightly.** The web platform requires
+   consuming tagged-union projections, erased-callable reuse (roc-lang/roc#10530)
+   and local type-module imports (roc-lang/roc#10602).
 10. **A member of a nested type cannot have the name of a member of the outer
    type.** The compiler warns "duplicate definition" and `roc check` exits 2.
    Give the inner member another name, or move the nested type to the top

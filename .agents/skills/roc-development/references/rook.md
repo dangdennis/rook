@@ -122,11 +122,9 @@ zig build setup
 
 For routing, a useful build probe declares two GET captures with different
 names at the same path position. Keep the static action list and its validation
-binding at module scope as in the starter. On Roc 0.1.0 a top-level table
-containing handlers built successfully with conflicting routes in this probe.
-Adding `routes = Route.registry(actions)` made the build exit
-unsuccessfully and name both patterns. Switching the second method to POST
-produced a runnable binary. Check the exit status even if the build prints an
+binding at module scope as in the starter. Use `routes = Route.registry(actions)` to
+reject conflicting GET patterns. Switching the second method to POST
+should produce a runnable binary. Check the exit status even if the build prints an
 output path.
 
 For generator changes, choose the matching `rook/...` step in

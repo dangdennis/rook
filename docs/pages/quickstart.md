@@ -6,9 +6,13 @@ Create a shop, build it with Roc and run a development server. Rook supports Lin
 
 Install [Roc nightly-2026-12-26-fe36e5c](https://github.com/roc-lang/nightlies/releases/tag/nightly-2026-12-26-fe36e5c). Put `roc` on your PATH and check it with `roc version`.
 
-Copy the full `roc install rook` command from a [Rook release](https://github.com/dangdennis/rook/releases) that includes a source bundle. Its URL ends in a content hash and `.tar.zst`. Roc verifies the bundle and compiles the tool once for this compiler version.
+Install [Rook 0.3.0](https://github.com/dangdennis/rook/releases/tag/v0.3.0) once for this Roc version.
 
-To work on Rook itself, [set up a checkout](setup.md).
+```sh
+roc install rook https://github.com/dangdennis/rook/releases/download/v0.3.0/rsRqQaoadJtAUFSgAu6hh3fEdZf9Wjyqo7PTW1kaz6m.tar.zst
+```
+
+Roc verifies the archive and compiles Rook. Run `roc run rook help` to check the installation. If the name is taken, [choose another shorthand](../releases.md#installing-another-version). To contribute to Rook, [set up a checkout](setup.md).
 
 ## Create the shop
 

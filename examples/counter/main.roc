@@ -19,10 +19,15 @@ import rook.Route
 import rook.Res
 import host.Local
 import host.Serve
+import jobs.Ledger
 import sql.Database
 import Store
 
-Context : Database.Connection
+Command : [Show(Str), Increment(Ledger.Key)]
+
+Handler : Req, {} => Try(Command, Route.Errors([]))
+
+Context : { db : Database.Connection, routes : Route.Table(Handler) }
 
 program = { init!, respond!, shutdown! }
 
@@ -30,15 +35,15 @@ init! = || {
 	db = Database.open!("counter.sqlite") ? |_| Exit(1.I64)
 	Store.migrate!(db) ? |_| Exit(2.I64)
 	config = Local.config!()?
-	Ok({ config, context: db })
+	Ok({ config, context: { db, routes: counter_routes } })
 }
 
 increment : Route.Endpoint({ name : PathSegment, key : PathSegment })
 increment = Route.post("/counters/:name/increments/:key").params({ name: Route.text, key: Route.text })
 
-routes = Route.router([
+counter_routes = Route.router([
 	Route.get("/counters").capture_with("name", Route.text).handle(|i| Ok(Show(i.params.to_str()))),
-	increment.handle(|i| Ok(Increment(i.params.name.to_str(), i.params.key.to_str()))),
+	increment.handle(|i| Ok(Increment({ run: i.params.name.to_str(), step: i.params.key.to_str() }))),
 ])
 
 edge : Edge.Config
@@ -47,18 +52,18 @@ edge = { ..Edge.defaults, security: { ..Middleware.security_defaults, content_se
 policy : Csp
 policy = Csp.empty.default_src(["'none'"]).frame_ancestors(["'none'"]).base_uri(["'none'"]).form_action(["'none'"])
 
-respond! = |request, db| {
+respond! = |request, ctx| {
 	req = Serve.stamp!(Serve.head(request))
-	res = Edge.respond!({ log!: Serve.log!, now!: Serve.now! }, edge, req, |prepared| answer!(request, prepared, db))
+	res = Edge.respond!({ log!: Serve.log!, now!: Serve.now! }, edge, req, |prepared| answer!(request, prepared, ctx))
 	Ok(Server.respond(res.default_header("Cache-Control", "no-cache").to_response()))
 }
 
 answer! : Server.Request, Req, Context => Res
-answer! = |request, req, db|
+answer! = |request, req, ctx|
 	if !Middleware.host_allowed(Middleware.local_hosts, req) {
 		Res.bad_request("unknown host")
 	} else {
-		match dispatch!(request, req, db) {
+		match dispatch!(request, req, ctx) {
 			Ok(res) => res
 			Err(ServerErr(message)) => {
 				Serve.log!("counter: ${message}")
@@ -68,7 +73,7 @@ answer! = |request, req, db|
 	}
 
 dispatch! : Server.Request, Req, Context => Try(Res, [ServerErr(Str)])
-dispatch! = |request, req, db| {
+dispatch! = |request, req, { db, routes }| {
 	command = match routes.find(request.method(), req.path()) {
 		Matched({ handler, params, .. }) => handler(req.with_params(params), {}) ?? (return Ok(Res.bad_request("Invalid counter path")))
 		MethodNotAllowed(methods) => return Ok(Res.method_not_allowed(methods))
@@ -82,7 +87,7 @@ dispatch! = |request, req, db| {
 				[] => Res.text("Unknown counter").with_status(404)
 			}
 		}
-		Increment(name, key) => {
+		Increment(key) => {
 			bytes = match request.body().with_limit(32).read_all!() {
 				Ok(body) => body
 				Err(_) => return Ok(Res.text("Body limit is 32 bytes").with_status(413))
@@ -91,7 +96,7 @@ dispatch! = |request, req, db| {
 				Ok(n) if n >= 1 and n <= 1000 => n
 				_ => return Ok(Res.unprocessable("Expected an integer from 1 to 1000"))
 			}
-			completion = Store.increment!(db, name, key, amount) ? |_| ServerErr("Counter transaction failed")
+			completion = Store.increment!(db, key, amount) ? |_| ServerErr("Counter transaction failed")
 			match completion {
 				Applied(value) => Res.text(value).with_status(201)
 				Replayed(value) => Res.text(value)

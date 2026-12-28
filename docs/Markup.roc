@@ -8,9 +8,9 @@ Markup :: [].{
 
 	Parts : { body : Html, sections : List(Section) }
 
-	compile : Str -> Parts
-	compile = |source| {
-		result = blocks(source.split_on("\n"), [], [])
+	compile : List(Str) -> Parts
+	compile = |lines| {
+		result = blocks(lines, [], [])
 		{ body: Html.fragment(result.body), sections: result.sections }
 	}
 
@@ -203,3 +203,8 @@ expect Markup.link("routing.md#errors") == "/guide/routing.html#errors"
 expect Markup.link("overview.md") == "/"
 expect Markup.link("https://roc-lang.org") == "https://roc-lang.org"
 expect Markup.link("#top") == "#top"
+
+expect {
+	article = Markup.compile(["## A section", "```sh", "## A comment", "```"])
+	article.sections.map(|section| section.title) == ["A section"]
+}

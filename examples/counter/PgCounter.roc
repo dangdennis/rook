@@ -1,3 +1,4 @@
+import jobs.Ledger
 import sql.Postgres
 import PgLedger
 
@@ -11,9 +12,9 @@ PgCounter :: [].{
 	read! : Postgres, Str => Try(List({ value : I64 }), Postgres.Error)
 	read! = |db, name| db.query!("SELECT value FROM counters WHERE name = ${name}")
 
-	increment! : Postgres, Str, Str, I64 => Try(PgLedger.Outcome, Postgres.Error)
-	increment! = |db, name, key, amount|
-		PgLedger.run!(db, { run: name, step: key }, amount.to_str(), increment_sql, Json.to_str({ name, amount }))
+	increment! : Postgres, Ledger.Key, I64 => Try(PgLedger.Outcome, Postgres.Error)
+	increment! = |db, key, amount|
+		PgLedger.run!(db, key, amount.to_str(), increment_sql, Json.to_str({ name: key.run, amount }))
 }
 
 increment_sql =

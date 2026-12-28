@@ -16,6 +16,38 @@ const Regex = @import("regex.zig").Regex;
 const fail = Repo.fail;
 const oom = Repo.oom;
 
+const overview =
+    \\usage: rook [-C DIR] COMMAND
+    \\
+    \\Start an app
+    \\  setup                  Install the pinned Roc compiler and packages
+    \\  new NAME               Create a starter app
+    \\  dev                    Serve the app and reload on edits
+    \\  generate Singular      Add a database-backed feature
+    \\
+    \\Check and build
+    \\  check | test | build | doctor
+    \\  routes | openapi | migrate | sql check | docs
+    \\
+    \\Use rook help generate for feature options or rook help all for every command.
+    \\
+;
+
+const generate_help =
+    \\usage: rook generate Singular [OPTIONS]
+    \\
+    \\  rook generate Order        Add an order form with writes disabled
+    \\  rook generate Note --json  Also expose JSON endpoints
+    \\
+    \\  --plural NAME              Override the plural module name
+    \\  --layout feature|context   Keep one module (default) or split out the store
+    \\  --scope owner              Authenticate and scope data to its owner
+    \\  --write-access policy      Leave writes disabled until you edit the policy (default)
+    \\  --write-access public      Allow anyone to write. Incompatible with --scope owner
+    \\  --write-access owner       Allow owners to write. Requires --scope owner
+    \\
+;
+
 const usage =
     \\usage: rook [-C DIR] COMMAND
     \\
@@ -56,8 +88,17 @@ const usage =
 /// `args` follow `rook [-C DIR]`; the caller has entered DIR.
 /// `invoked` is what the user typed for `rook`, often a path such as vendor/rook/bin/rook.
 pub fn run(repo: Repo, invoked: []const u8, args: []const []const u8) !void {
-    const command = if (args.len > 0) args[0] else fail("{s}", .{usage});
+    if (args.len == 0) return repo.out(overview);
+    const command = args[0];
     const rest = args[1..];
+
+    if (rest.len == 0 and (is(command, "help") or helpFlag(command))) return repo.out(overview);
+    if (is(command, "help") and rest.len == 1) {
+        if (is(rest[0], "all")) return repo.out(usage);
+        if (is(rest[0], "generate")) return repo.out(generate_help);
+    }
+    if (is(command, "generate") and (rest.len == 0 or (rest.len == 1 and helpFlag(rest[0]))))
+        return repo.out(generate_help);
 
     // Repository commands.
     if (is(command, "openapi") and rest.len == 2 and is(rest[0], "--stdin")) return openapiStdin(repo, rest[1]);
@@ -150,9 +191,34 @@ test within {
     try std.testing.expect(!within("/a/rook", "/a"));
 }
 
+fn helpFlag(arg: []const u8) bool {
+    return is(arg, "-h") or is(arg, "--help");
+}
+
+const WriteAccess = enum { policy, public, owner };
+
+fn accessPolicy(write: WriteAccess, scoped: bool) ?resource.Options.Access {
+    return switch (write) {
+        .policy => if (scoped) .owner_policy else .policy,
+        .public => if (scoped) null else .public,
+        .owner => if (scoped) .owner else null,
+    };
+}
+
+test "generation only enables owner writes with owner scope" {
+    const Access = resource.Options.Access;
+    try std.testing.expectEqual(Access.policy, accessPolicy(.policy, false).?);
+    try std.testing.expectEqual(Access.owner_policy, accessPolicy(.policy, true).?);
+    try std.testing.expectEqual(Access.public, accessPolicy(.public, false).?);
+    try std.testing.expectEqual(Access.owner, accessPolicy(.owner, true).?);
+    try std.testing.expect(accessPolicy(.public, true) == null);
+    try std.testing.expect(accessPolicy(.owner, false) == null);
+}
+
 fn generate(repo: Repo, args: []const []const u8) void {
     var options: resource.Options = .{};
-    var positional: std.ArrayList([]const u8) = .empty;
+    var write: WriteAccess = .policy;
+    var scoped = false;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
@@ -160,42 +226,33 @@ fn generate(repo: Repo, args: []const []const u8) void {
             options.api = true;
             continue;
         }
-        const flags = [_][]const u8{ "--plural", "--write-access", "--layout", "--scope" };
-        var value: ?[]const u8 = null;
-        var flag: ?[]const u8 = null;
-        for (flags) |name| {
-            if (is(arg, name)) {
-                i += 1;
-                if (i == args.len) fail("argument {s}: expected one argument", .{name});
-                flag = name;
-                value = args[i];
-            } else if (std.mem.startsWith(u8, arg, name) and arg.len > name.len and arg[name.len] == '=') {
-                flag = name;
-                value = arg[name.len + 1 ..];
-            }
-        }
-        if (flag) |name| {
-            const v = value.?;
-            if (is(name, "--plural")) options.plural = v;
-            if (is(name, "--write-access")) {
-                choose(name, v, &.{ "public", "policy", "owner" });
-                options.write_access = v;
-            }
-            if (is(name, "--layout")) {
-                choose(name, v, &.{ "feature", "context" });
-                options.layout = v;
-            }
-            if (is(name, "--scope")) {
-                choose(name, v, &.{"owner"});
-                options.scope = v;
-            }
+        if (!std.mem.startsWith(u8, arg, "-")) {
+            if (options.singular.len != 0 or arg.len == 0) fail("{s}", .{generate_help});
+            options.singular = arg;
             continue;
         }
-        if (std.mem.startsWith(u8, arg, "-")) fail("unrecognized arguments: {s}", .{arg});
-        positional.append(repo.arena, arg) catch oom();
+        const end = std.mem.indexOfScalar(u8, arg, '=') orelse arg.len;
+        const name = arg[0..end];
+        const Flag = enum { @"--plural", @"--write-access", @"--layout", @"--scope" };
+        const flag = std.meta.stringToEnum(Flag, name) orelse fail("unrecognized arguments: {s}", .{arg});
+        const value = if (end < arg.len) arg[end + 1 ..] else blk: {
+            i += 1;
+            if (i == args.len) fail("argument {s}: expected one argument", .{name});
+            break :blk args[i];
+        };
+        switch (flag) {
+            .@"--plural" => options.plural = value,
+            .@"--write-access" => write = choice(WriteAccess, name, value),
+            .@"--layout" => options.layout = choice(resource.Options.Layout, name, value),
+            .@"--scope" => {
+                if (!is(value, "owner")) fail("--scope accepts only owner", .{});
+                scoped = true;
+            },
+        }
     }
-    if (positional.items.len != 1) fail("{s}", .{usage});
-    options.singular = positional.items[0];
+    if (options.singular.len == 0) fail("{s}", .{generate_help});
+    options.access = accessPolicy(write, scoped) orelse
+        fail("{s}", .{if (scoped) "Public writes are incompatible with --scope owner" else "Owner writes require --scope owner"});
     // The generator edits main.roc, so it must be the entry the app builds.
     const root = repo.absolute(".");
     const starter = std.fs.path.join(repo.arena, &.{ root, "main.roc" }) catch oom();
@@ -208,9 +265,8 @@ fn generate(repo: Repo, args: []const []const u8) void {
     };
 }
 
-fn choose(flag: []const u8, value: []const u8, choices: []const []const u8) void {
-    for (choices) |choice| if (is(value, choice)) return;
-    fail("argument {s}: invalid choice: '{s}'", .{ flag, value });
+fn choice(comptime T: type, flag: []const u8, value: []const u8) T {
+    return std.meta.stringToEnum(T, value) orelse fail("argument {s}: invalid choice: '{s}'", .{ flag, value });
 }
 
 fn doctor(repo: Repo, app_project: Project, production: bool) void {

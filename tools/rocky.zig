@@ -45,7 +45,7 @@ const usage =
     \\       rocky web-package-verify BUNDLE
     \\       rocky web-outbound-cleanup STAGE
     \\       rocky dbos-workflows APP OUTPUT
-    \\       rocky rook [-C DIR] COMMAND [ARGS...]   (the same as rook; see `rook` alone)
+    \\       rocky rook [-C DIR] COMMAND [ARGS...]   (the same as rook; see `rook help all`)
 ;
 
 pub fn main(init: std.process.Init) !void {

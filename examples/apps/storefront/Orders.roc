@@ -11,6 +11,7 @@ import rook.Res
 import rook.Status
 import sql.Database
 import sql.Postgres
+import sql.Read
 import "migrations/0001_resource_orders.sql" as ddl : Str
 
 Orders :: [].{
@@ -184,10 +185,13 @@ Orders :: [].{
 	find! = |db, id| {
 		key = Id.text(id)
 		rows : List(Row)
-		rows = match db {
-			SQLite(pool) => Sqlite.query_many!({ db: pool, query: "SELECT id,title FROM resource_orders WHERE id=:key", params: { key }, limits: Sqlite.default_query_limits }) ?? (return ReadFailed)
-			PostgreSQL(cfg) => Postgres.query!(cfg, "SELECT id,title FROM resource_orders WHERE id=${key}") ?? (return ReadFailed)
-		}
+		rows = Read.query!(
+			db,
+			{
+				sqlite: { query: "SELECT id,title FROM resource_orders WHERE id=:key", params: { key } },
+				pg: "SELECT id,title FROM resource_orders WHERE id=${key}",
+			},
+		) ?? (return ReadFailed)
 		match rows {
 			[row, ..] => Found(row)
 			[] => Missing
@@ -207,14 +211,13 @@ Orders :: [].{
 	list! : Database.Connection, Page => Listing
 	list! = |db, opts| {
 		rows : List(Row)
-		rows = match db {
-			SQLite(pool) => Sqlite.query_many!({ db: pool, query: "SELECT id,title FROM resource_orders ORDER BY id LIMIT :lim OFFSET :off", params: { lim: opts.limit.to_i64_wrap(), off: opts.offset.to_i64_wrap() }, limits: Sqlite.default_query_limits }) ?? (return ReadFailed)
-			PostgreSQL(cfg) => {
-				limit = opts.limit.to_str()
-				offset = opts.offset.to_str()
-				Postgres.query!(cfg, "SELECT id,title FROM resource_orders ORDER BY id LIMIT ${limit}::int OFFSET ${offset}::int") ?? (return ReadFailed)
-			}
-		}
+		rows = Read.query!(
+			db,
+			{
+				sqlite: { query: "SELECT id,title FROM resource_orders ORDER BY id LIMIT :lim OFFSET :off", params: { lim: opts.limit.to_i64_wrap(), off: opts.offset.to_i64_wrap() } },
+				pg: "SELECT id,title FROM resource_orders ORDER BY id LIMIT ${opts.limit.to_str()}::int OFFSET ${opts.offset.to_str()}::int",
+			},
+		) ?? (return ReadFailed)
 		Listed(rows)
 	}
 

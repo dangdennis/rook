@@ -10,6 +10,7 @@ app [Context, program] {
 import dbos.Dbos
 import sql.Postgres
 import rook.Duration
+import rook.JsonValue
 import pf.Env
 import pf.Server
 import pf.Stdout
@@ -30,12 +31,12 @@ init! = || {
 	args = Env.var_str!("ROOK_TEST_ARGS") ?? "[\"O'Brien\"]"
 	msg = { workflow_id: id, id: "${id}-message", topic: "ack", payload: "quoted ' value" }
 	numbers : Try(List(I64), _)
-	numbers = Json.parse(args)
+	numbers = JsonValue.parse_typed(args)
 	result = match numbers {
 		Ok(values) => submit!(db, { name, queue: "jobs", id, application: Named("rook-test"), args: values }, msg)
 		Err(_) => {
 			words : List(Str)
-			words = Json.parse(args) ? |_| Exit(1)
+			words = JsonValue.parse_typed(args) ? |_| Exit(1)
 			submit!(db, { name, queue: "jobs", id, application: Named("rook-test"), args: words }, msg)
 		}
 	}

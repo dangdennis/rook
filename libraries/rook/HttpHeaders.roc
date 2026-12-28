@@ -10,8 +10,31 @@ HttpHeaders :: [].{
 			Err(_) => Err(Missing)
 		}
 
+	## Use for fields that must appear at most once. Stop at the first duplicate.
+	single : List(Header), Str -> Try(Str, [Missing, Repeated])
+	single = |fields, name| {
+		var $found = Err(Missing)
+		for field in fields {
+			if field.name.caseless_ascii_equals(name) {
+				if $found.is_ok() {
+					return Err(Repeated)
+				}
+				$found = Ok(field.value)
+			}
+		}
+		$found
+	}
+
 	all : List(Header), Str -> List(Str)
-	all = |fields, name| fields.keep_if(|h| h.name.caseless_ascii_equals(name)).map(|h| h.value)
+	all = |fields, name| {
+		var $values = []
+		for field in fields {
+			if field.name.caseless_ascii_equals(name) {
+				$values = $values.append(field.value)
+			}
+		}
+		$values
+	}
 
 	remove : List(Header), Str -> List(Header)
 	remove = |fields, name| fields.drop_if(|h| h.name.caseless_ascii_equals(name))
@@ -23,10 +46,9 @@ HttpHeaders :: [].{
 	## another scheme is `Missing`.
 	authorization : List(Header) -> Try([Basic(Str), Bearer(Str)], [Missing, Malformed])
 	authorization = |fields| {
-		line = match all(fields, "Authorization") {
-			[one] => one
-			[] => return Err(Missing)
-			_ => return Err(Malformed)
+		line = single(fields, "Authorization") ? |problem| match problem {
+			Missing => Missing
+			Repeated => Malformed
 		}
 		{ before, after } = line.trim().split_first(" ") ? |_| Missing
 		if before.caseless_ascii_equals("Basic") {
@@ -60,6 +82,9 @@ HttpHeaders :: [].{
 expect {
 	fields = [{ name: "X-A", value: "1" }, { name: "X-B", value: "2" }, { name: "x-a", value: "3" }]
 	HttpHeaders.first(fields, "x-A") == Ok("1")
+		and HttpHeaders.single(fields, "X-a") == Err(Repeated)
+		and HttpHeaders.single(fields, "x-b") == Ok("2")
+		and HttpHeaders.single(fields, "Y") == Err(Missing)
 		and HttpHeaders.all(fields, "x-A") == ["1", "3"]
 		and HttpHeaders.replace(fields, "x-A", "4") == [{ name: "X-B", value: "2" }, { name: "x-A", value: "4" }]
 		and HttpHeaders.first(HttpHeaders.remove(fields, "x-a"), "X-A") == Err(Missing)

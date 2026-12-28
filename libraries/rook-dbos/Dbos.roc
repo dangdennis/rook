@@ -14,7 +14,7 @@ Dbos :: [].{
 	enqueue_statement = |work| {
 		application = match work.application {
 			Default => ""
-			Named(name) if !name.is_empty() and name.count_utf8_bytes() <= 512 => name
+			Named(name) if !bad_key(name) => name
 			Named(_) => return Err(InvalidInput)
 		}
 		if bad_key(work.id) or bad_key(work.name) or bad_key(work.queue) {
@@ -26,7 +26,7 @@ Dbos :: [].{
 
 	send_statement : Message(_) -> Try(Statement, Postgres.Error)
 	send_statement = |msg| {
-		if bad_key(msg.id) or bad_key(msg.workflow_id) or msg.topic.to_utf8().len() > 512 {
+		if bad_key(msg.id) or bad_key(msg.workflow_id) or msg.topic.count_utf8_bytes() > 512 {
 			return Err(InvalidInput)
 		}
 		payload = Json.to_str_try(msg.payload) ? |_| InvalidInput
@@ -63,7 +63,7 @@ Dbos :: [].{
 }
 
 bad_key : Str -> Bool
-bad_key = |key| key.is_empty() or key.to_utf8().len() > 512
+bad_key = |key| key.is_empty() or key.count_utf8_bytes() > 512
 
 expect bad_key("") and bad_key(Str.repeat("k", 513)) and !bad_key(Str.repeat("k", 512)) and !bad_key("w1")
 
@@ -86,4 +86,11 @@ expect {
 		Ok(statement) => statement.params() == ["w1", "\"quoted ' value\"", "ack", "m1"]
 		Err(_) => False
 	}
+}
+
+expect {
+	message = { workflow_id: "run", id: "msg", topic: Str.repeat("é", 256), payload: "ack" }
+	Dbos.send_statement(message).is_ok()
+		and Dbos.send_statement({ ..message, topic: "${message.topic}x" }).is_err()
+		and Dbos.send_statement({ ..message, id: "" }).is_err()
 }

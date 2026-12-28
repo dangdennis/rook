@@ -45,7 +45,7 @@ init! = || {
 		}
 		"missing" => db.migrate!([{ version: 1, statements: PgLedger.schema }]).map_ok(|_| "migrated")
 		"drift" => db.migrate!([{ version: 1, statements: PgLedger.schema }, { version: 2, statements: ["SELECT true"] }]).map_ok(|_| "migrated")
-		"apply" => PgCounter.increment!(db, name, key, I64.from_str(amount) ? |_| Exit(1)).map_ok(
+		"apply" => PgCounter.increment!(db, { run: name, step: key }, I64.from_str(amount) ? |_| Exit(1)).map_ok(
 			|out| match out {
 				Applied(v) => "applied:".concat(v)
 				Replayed(v) => "replayed:".concat(v)

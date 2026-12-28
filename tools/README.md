@@ -19,7 +19,7 @@ rook dev
 
 In an app's own repository, use the `rook` from a release instead: see [Use it in your own app](../README.md#use-it-in-your-own-app). There `rook new NAME` creates `NAME` in the current directory, and `rook setup` installs the compiler.
 
-`zig build tools` installs one program under two names: `rook COMMAND` is `rocky rook COMMAND`, so it shares rocky's compiler selection, build cache and linking. Run `rook` alone for every command. The generated app listens on loopback port 3000 by default. Override it with `ROOK_PORT`. Run `rook -C apps/billing routes` from the repository root to work in another app.
+`zig build tools` installs one program under two names: `rook COMMAND` is `rocky rook COMMAND`, so it shares rocky's compiler selection, build cache and linking. Run `rook` for common commands, `rook help generate` for feature options and `rook help all` for the complete list. The generated app listens on loopback port 3000 by default. Override it with `ROOK_PORT`. Run `rook -C apps/billing routes` from the repository root to work in another app.
 
 `rook dev` checks the directories in `[development].watch` every half second for changes to Roc, SQL, CSS, JS, HTML and SVG files. The default is the app directory. The running process keeps serving during compilation and after a failed build. A successful build replaces the process, so in-memory state resets. If startup fails, fix the error and save again.
 

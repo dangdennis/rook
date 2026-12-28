@@ -1,8 +1,7 @@
+import jobs.Ledger
 import sql.Postgres
 
 PgLedger :: [].{
-	Key : { run : Str, step : Str }
-
 	Outcome : [Applied(Str), Replayed(Str), InputConflict, InvalidKey]
 
 	schema = [
@@ -10,9 +9,9 @@ PgLedger :: [].{
 		apply_function,
 	]
 
-	run! : Postgres, Key, Str, Str, Str => Try(Outcome, Postgres.Error)
+	run! : Postgres, Ledger.Key, Str, Str, Str => Try(Outcome, Postgres.Error)
 	run! = |db, key, fingerprint, action, payload_json| {
-		if key.run.is_empty() or key.step.is_empty() or key.run.to_utf8().len() > 256 or key.step.to_utf8().len() > 256 {
+		if !Ledger.valid_key(key) {
 			return Ok(InvalidKey)
 		}
 		rows : List({ outcome : Str, value : Str })

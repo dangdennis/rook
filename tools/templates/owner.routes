@@ -15,3 +15,10 @@
         if ShopId.text(input.params.shop) != Identity.Principal.owner(input.context.db.principal) { return Ok(Res.not_found()) }
         Ok(detail(find!(input.context.db,input.params.id),HtmlPage))
     })
+
+    unauthorized = Layer.denial(Identity.unauthorized("Rook"))
+
+    authorize! = |req,ctx| match Identity.authenticate(ctx.users,req) {
+        Ok(principal) => Ok({db:{connection:ctx.db,principal}})
+        Err(_) => Err(unauthorized)
+    }

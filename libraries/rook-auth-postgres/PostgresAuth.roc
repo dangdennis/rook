@@ -1,4 +1,5 @@
 import auth.Auth
+import rook.JsonValue
 import auth.Logins
 import auth.OAuth
 import auth.Throttle
@@ -140,7 +141,7 @@ PostgresAuth :: [].{
 			match rows {
 				[{ name, redirects }] => {
 					addresses : List(Str)
-					addresses = Json.parse(redirects) ? |_| Unavailable
+					addresses = JsonValue.parse_typed(redirects) ? |_| Unavailable
 					Ok(Some({ id, name, redirects: addresses }))
 				}
 				_ => Ok(None)

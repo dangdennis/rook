@@ -39,7 +39,17 @@ import Store
 import Views
 import Live
 
-Context : { db : Sqlite.Db, users : Identity.Registry, runner : [On(Runner), Off], inertia : Bool, defer_events : Bool, ssr : Bool }
+Handler : Req, {} => Try(Command, Route.Errors([]))
+
+Context : {
+	db : Sqlite.Db,
+	users : Identity.Registry,
+	runner : [On(Runner), Off],
+	routes : Route.Table(Handler),
+	inertia : Bool,
+	defer_events : Bool,
+	ssr : Bool,
+}
 
 program = { init!, respond!, shutdown! }
 
@@ -117,7 +127,16 @@ init! = || {
 	} else {
 		On(Runner.start!(jobs) ? |_| Exit(10.I64))
 	}
-	Ok({ config: actual, context: { db, users: registry, runner, inertia, defer_events: (Env.var_str!("ROOK_DEFER_EVENTS") ?? "") == "1", ssr: (Env.var_str!("ROOK_REACT_SSR") ?? "") == "1" } })
+	context = {
+		db,
+		users: registry,
+		runner,
+		routes: order_routes,
+		inertia,
+		defer_events: (Env.var_str!("ROOK_DEFER_EVENTS") ?? "") == "1",
+		ssr: (Env.var_str!("ROOK_REACT_SSR") ?? "") == "1",
+	}
+	Ok({ config: actual, context })
 }
 
 step! : Jobs.Job => Jobs.Step
@@ -212,7 +231,7 @@ ShopOrder : { shop : ShopId, order : OrderId }
 shop_order : Route.Endpoint(ShopOrder)
 shop_order = Route.get("/shops/:shop/orders/:order").params({ shop: ShopId.codec, order: OrderId.codec })
 
-routes = Route.router([
+order_routes = Route.router([
 	order.handle(|i| Ok(Show(i.params.text()))),
 	order.path("/events").handle(|i| Ok(Follow(i.params.text()))),
 	Route.post("/orders").capture_with("id", OrderId.codec).handle(|i| Ok(Submit(i.params.text()))),
@@ -244,7 +263,7 @@ admit! = |req, ctx| {
 	if !Middleware.host_allowed(Middleware.local_hosts, req) {
 		return Err(Refused(Res.bad_request("unknown host")))
 	}
-	match routes.find(req.method(), req.path()) {
+	match ctx.routes.find(req.method(), req.path()) {
 		Matched({ handler, params, .. }) => {
 			principal = Identity.authenticate(ctx.users, req) ? |_| Refused(Identity.unauthorized("Orders"))
 			command = handler(req.with_params(params), {}) ? |_| Refused(Res.bad_request("Invalid shop or order"))

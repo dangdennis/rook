@@ -174,6 +174,8 @@ expect !Edge.refuses(Edge.defaults, form_post([("Host", "app.example")]))
 expect !Edge.refuses(Edge.defaults, Req.post("/x").with_json({ a: 1.U8 }))
 
 expect Edge.refuses(Edge.defaults, form_post([("Host", "app.example"), ("Sec-Fetch-Site", "cross-site")]))
+expect Edge.refuses(Edge.defaults, form_post([("Sec-Fetch-Site", "same-origin"), ("sec-fetch-site", "cross-site")]))
+expect Edge.refuses(Edge.defaults, form_post([("Host", "app.example"), ("host", "other.example"), ("Origin", "https://app.example")]))
 expect Edge.refuses(Edge.defaults, form_post([("Host", "app.example"), ("Sec-Fetch-Site", "same-site")]))
 expect Edge.refuses(Edge.defaults, Req.delete("/notes/1").with_header("Sec-Fetch-Site", "cross-site"))
 expect Edge.refuses(Edge.defaults, Req.post("/x").with_json({ a: 1.U8 }).with_header("Sec-Fetch-Site", "cross-site"))

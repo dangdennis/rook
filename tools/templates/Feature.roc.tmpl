@@ -2,7 +2,7 @@ __STORE_IMPORTS__
 import rook.Body
 import rook.JsonSchema
 import rook.Schema
-import rook.PathSegment
+import rook.Layer
 import rook.Route
 import rook.Slug
 import rook.Attr
@@ -59,12 +59,15 @@ __FEATURE__ :: [].{
     show_handler! = |input| Ok(detail(find!(input.context.db, input.params), HtmlPage))
     create_handler! = |input| submit!(input.request, input.body, input.context.db, HtmlPage)
 
-    actions = [
+    __OWNER_ROUTES__
+
+    actions = __LAYER__([
+        __OWNER_ACTION__
         index_route.handle(index_handler!),
         show_route.handle(show_handler!),
         create_route.handle(create_handler!),
         __JSON_ACTIONS__
-    ]
+    ])
 
     validate : RawInput -> Try(ValidatedInput, List((Str, Str)))
     validate = create_body.validate
@@ -84,7 +87,7 @@ __FEATURE__ :: [].{
 
     __STORE_FUNCTIONS__
 
-    save! : Database.Connection, ValidatedInput => Result
+    save! : __CONNECTION__, ValidatedInput => Result
     save! = |db, input| {
         id = Id.text(input.id)
         title = input.title
@@ -122,7 +125,7 @@ __FEATURE__ :: [].{
         ]),
     ])
 
-    find! : Database.Connection, Id => Detail
+    find! : __CONNECTION__, Id => Detail
     find! = |db, id| {
         key = Id.text(id)
         rows : List(Row)
@@ -139,7 +142,7 @@ __FEATURE__ :: [].{
         ReadFailed => Res.server_error()
     }
 
-    list! : Database.Connection, Page => Listing
+    list! : __CONNECTION__, Page => Listing
     list! = |db, opts| {
         rows : List(Row)
         rows = __STORE__page!(db,opts) ?? (return ReadFailed)

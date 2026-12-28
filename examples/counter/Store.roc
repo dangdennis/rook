@@ -3,9 +3,10 @@ import jobs.Ledger
 import sql.Database
 import sql.Migrate
 import PgCounter
+import PgLedger
 
 Store :: [].{
-	Result : [Applied(Str), Replayed(Str), InputConflict, InvalidKey]
+	Result : PgLedger.Outcome
 
 	migrate! : Database.Connection => Try({}, [MigrationFailed])
 	migrate! = |connection| match connection {
@@ -25,18 +26,17 @@ Store :: [].{
 		PostgreSQL(cfg) => PgCounter.read!(cfg, name).map_err(|_| ReadFailed)
 	}
 
-	increment! : Database.Connection, Str, Str, I64 => Try(Result, [WriteFailed])
-	increment! = |connection, name, key, amount| match connection {
-		PostgreSQL(cfg) => PgCounter.increment!(cfg, name, key, amount).map_err(|_| WriteFailed)
+	increment! : Database.Connection, Ledger.Key, I64 => Try(Result, [WriteFailed])
+	increment! = |connection, key, amount| match connection {
+		PostgreSQL(cfg) => PgCounter.increment!(cfg, key, amount).map_err(|_| WriteFailed)
 		SQLite(db) => {
 			outcome = Ledger.run!(
 				db,
-				{ run: name, step: key },
+				key,
 				amount.to_str(),
 				|tx| {
-					tx.execute!({ query: "INSERT INTO counters(name, value) VALUES (:name, :amount) ON CONFLICT(name) DO UPDATE SET value = value + excluded.value", params: { name, amount } })?
 					row : { value : I64 }
-					row = tx.query!({ query: "SELECT value FROM counters WHERE name = :name", params: { name }, limits: Sqlite.default_query_limits })?
+					row = tx.query!({ query: increment_sql, params: { name: key.run, amount }, limits: Sqlite.default_query_limits })?
 					Ok(row.value.to_str())
 				},
 			)
@@ -50,3 +50,7 @@ Store :: [].{
 		}
 	}
 }
+
+increment_sql =
+	\\INSERT INTO counters(name, value) VALUES (:name, :amount)
+	\\ON CONFLICT(name) DO UPDATE SET value = value + excluded.value RETURNING value

@@ -1,4 +1,5 @@
 import http.Request
+import rook.JsonValue
 import rook.Io
 import rook.Url
 
@@ -64,7 +65,7 @@ checked_id = |id| if id.trim().is_empty() {
 start_result : Str -> Try(Str, Temporal.Error)
 start_result = |raw| {
 	result : Try({ runId : Str }, _)
-	result = Json.parse(raw)
+	result = JsonValue.parse_typed(raw)
 	value = result ? |_| InvalidResponse
 	checked_id(value.runId)
 }
@@ -72,7 +73,7 @@ start_result = |raw| {
 describe_result : Str -> Try(Temporal.Execution, Temporal.Error)
 describe_result = |raw| {
 	result : Try({ workflowExecutionInfo : { status : Str, execution : { runId : Str } } }, _)
-	result = Json.parse(raw)
+	result = JsonValue.parse_typed(raw)
 	value = result ? |_| InvalidResponse
 	info = value.workflowExecutionInfo
 	run_id = checked_id(info.execution.runId)?
@@ -104,7 +105,11 @@ workflow_url = |client, id| {
 }
 
 valid_segment : Str -> Bool
-valid_segment = |s| !s.is_empty() and s.to_utf8().len() <= 255 and s.to_utf8().all(|b| (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b == 45 or b == 95)
+valid_segment = |s| !s.is_empty() and s.count_utf8_bytes() <= 255 and s.to_utf8().all(segment_byte)
+
+segment_byte : U8 -> Bool
+segment_byte = |b|
+	(b >= 'A' and b <= 'Z') or (b >= 'a' and b <= 'z') or (b >= '0' and b <= '9') or b == '-' or b == '_'
 
 json_post = |url, body| Request.from_method(POST).with_uri(url).add_header("content-type", "application/json").with_body(Str.to_utf8(body))
 

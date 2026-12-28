@@ -1,4 +1,5 @@
 import HttpHeaders
+import JsonValue
 import http.Header
 import http.Response
 import Cookie
@@ -263,7 +264,11 @@ Res :: {
 	body_text = |res| Str.from_utf8_lossy(res.body)
 
 	body_json : Res -> Try(_, [InvalidJson(Str)])
-	body_json = |res| Json.parse(body_text(res))
+	body_json = |res| match JsonValue.parse_typed(body_text(res)) {
+		Ok(value) => Ok(value)
+		Err(TooDeep) => Err(InvalidJson("arrays and objects nested more than ${JsonValue.typed_depth_limit.to_str()} deep"))
+		Err(InvalidJson(detail)) => Err(InvalidJson(detail))
+	}
 
 	is_success : Res -> Bool
 	is_success = |res| res.status.to_u16() >= 200 and res.status.to_u16() < 300

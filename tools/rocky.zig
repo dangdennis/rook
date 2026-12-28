@@ -19,7 +19,7 @@
 //!     rocky web-toolchain | web-prepare | web-package | web-package-verify | web-outbound-cleanup | dbos-workflows
 //!         Build the native Rook web platform from source (see tools/web.zig).
 //!     rocky rook [-C DIR] COMMAND [ARGS...]
-//!         The Rook command line, also installed as `rook` (see tools/rook.zig).
+//!         The Rook command line, implemented in tools/cli/main.roc.
 const std = @import("std");
 const setup = @import("setup.zig");
 const Repo = @import("repo.zig");
@@ -27,7 +27,7 @@ const roc = @import("roc.zig");
 const packages = @import("packages.zig");
 const pg = @import("pg.zig");
 const web = @import("web.zig");
-const rook = @import("rook.zig");
+const actions = @import("actions.zig");
 const host = @import("host.zig");
 const outbound_cleanup = @import("outbound_cleanup.zig");
 
@@ -57,8 +57,6 @@ pub fn main(init: std.process.Init) !void {
             return std.mem.eql(u8, a, b);
         }
     }.f;
-    // Installed as `rook` too: `rook ARGS` is `rocky rook ARGS`.
-    if (args.len > 0 and is(std.fs.path.basename(args[0]), "rook")) return runRook(init, args[0], args[1..]);
     const command = if (args.len > 1) args[1] else "";
     if (is(command, "rook")) return runRook(init, try std.fmt.allocPrint(init.arena.allocator(), "{s} rook", .{args[0]}), args[2..]);
     const repo = try Repo.find(init);
@@ -78,6 +76,7 @@ pub fn main(init: std.process.Init) !void {
     if (is(command, "web-package-verify") and args.len == 3) return web.verifyPackage(repo, args[2]);
     if (is(command, "web-outbound-cleanup") and args.len == 3) return outbound_cleanup.run(repo, args[2]);
     if (is(command, "dbos-workflows") and args.len == 4) return web.workflows(repo, args[2], args[3]);
+    if (is(command, "action") and args.len >= 3) return actions.run(repo, args[2], args[3..]);
     std.process.fatal("{s}", .{usage});
 }
 
@@ -89,17 +88,19 @@ fn runSetup(init: std.process.Init, repo: Repo) !void {
     packages.fetchAll(repo);
 }
 
-/// `rook [-C DIR] COMMAND ...`: enter DIR first, so that it may lie in another checkout.
-/// `invoked` is what the user typed to run it.
+/// Preserve the user's invocation in the starter instructions.
 fn runRook(init: std.process.Init, invoked: []const u8, args: []const []const u8) !void {
-    var rest = args;
-    if (rest.len >= 2 and (std.mem.eql(u8, rest[0], "-C") or std.mem.eql(u8, rest[0], "--directory"))) {
-        std.process.setCurrentPath(init.io, rest[1]) catch |err| std.process.fatal("Cannot enter {s}: {t}", .{ rest[1], err });
-        rest = rest[2..];
-    }
-    const repo = try Repo.find(init);
-    if (rest.len == 1 and std.mem.eql(u8, rest[0], "setup")) return runSetup(init, repo);
-    return rook.run(repo, invoked, rest);
+    const arena = init.arena.allocator();
+    const bin = try std.process.executableDirPathAlloc(init.io, arena);
+    const cli = try std.fs.path.join(arena, &.{ bin, "rook" });
+    const argv = try arena.alloc([]const u8, args.len + 1);
+    argv[0] = invoked;
+    @memcpy(argv[1..], args);
+    const err = std.process.replace(init.io, .{
+        .exe = .{ .explicit = .{ .dir = std.Io.Dir.cwd(), .path = cli } },
+        .argv = argv,
+    });
+    Repo.fail("Cannot run {s}: {t}. Keep rook and rocky together.", .{ cli, err });
 }
 
 test {
@@ -107,6 +108,6 @@ test {
     _ = packages;
     _ = pg;
     _ = web;
-    _ = rook;
+    _ = actions;
     _ = host;
 }

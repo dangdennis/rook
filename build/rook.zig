@@ -67,13 +67,13 @@ pub const Steps = struct {
         s.needsBenchApps(&bench.step);
         r.top("rook/bench", "Benchmark the manual and the SQLite counter over loopback into .build/bench.json (ROOK_BENCH_N requests)", &.{&bench.step});
         const bench_all = r.pg(".", &.{});
-        bench_all.addArtifactArg(r.tool);
+        r.addToolArg(bench_all);
         bench_all.addArgs(&.{ "rook", "bench", ".build/manual", ".build/counter", "--postgres" });
         s.needsBenchApps(&bench_all.step);
         r.top("rook/bench-all", "Benchmark the manual and the counter on SQLite and a throwaway PostgreSQL into .build/bench-all.json", &.{&bench_all.step});
         r.top("rook/bench-build", "Measure cold builds of the example apps into .build/bench-build.json", &.{&s.tool(&.{ "rook", "bench-build" }).step});
         const chapters = r.pg(".", &.{});
-        chapters.addArtifactArg(r.tool);
+        r.addToolArg(chapters);
         chapters.addArgs(&.{ "rook", "bench-chapters", ".build/chapter-bench" });
         chapters.step.dependOn(s.quietApp("chapter-bench", "tests/chapter/main.roc"));
         r.top("rook/bench-chapters", "Measure the chapter workload on a throwaway PostgreSQL, one JSON line per measurement on stdout", &.{&chapters.step});

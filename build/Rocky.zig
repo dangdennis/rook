@@ -9,6 +9,8 @@ const Rocky = @This();
 b: *Build,
 /// tools/rocky.zig, built for this machine.
 tool: *Step.Compile,
+/// The installed pair. Only callers of `rocky rook` need the Roc executable.
+tools: *Step,
 /// `rocky setup`: installs the pinned compiler and caches the Roc packages
 /// the sources name, each only when it is missing.
 setup: *Step.Run,
@@ -73,8 +75,22 @@ pub fn after(r: *Rocky, step: *Step, dependency: *Step) *Step {
     return step;
 }
 
+/// Pass the installed helper so it can find its sibling Roc executable.
+pub fn addToolArg(r: *Rocky, command: *Step.Run) void {
+    command.addFileArg2(.{ .relative = .{ .base = .install_bin, .sub_path = "rocky" } }, .{ .make_absolute = true });
+    command.step.dependOn(r.tools);
+}
+
 /// `rocky ARGS` from the repository root, after setup.
 pub fn rocky(r: *Rocky, args: []const []const u8) *Step.Run {
+    if (args.len > 0 and std.mem.eql(u8, args[0], "rook")) {
+        const cli = Step.Run.create(r.b, "rook");
+        cli.setCwd(r.b.path("."));
+        cli.addFileArg(.{ .relative = .{ .base = .install_bin, .sub_path = "rook" } });
+        cli.addArgs(args[1..]);
+        cli.step.dependOn(r.tools);
+        return cli;
+    }
     const command = r.toolRun(args);
     command.step.dependOn(&r.setup.step);
     return command;

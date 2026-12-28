@@ -23,6 +23,8 @@ mkdir vendor
 tar -xzf "$archive" -C vendor
 mv vendor/rook-* vendor/rook
 rook="$work/vendor/rook/bin/rook"
+"$rook" help generate | grep -q -- '--scope owner'
+"$work/vendor/rook/bin/rocky" rook help all | grep -q 'Repository commands'
 # The release holding a new platform archive may not be published yet.
 if [ -n "${ROOK_KIT_PLATFORM:-}" ]; then
 	mkdir -p vendor/rook/platforms/web/dist
@@ -31,6 +33,12 @@ fi
 "$rook" setup
 "$rook" new shop
 grep -q '"../vendor/rook/libraries/rook/main.roc"' shop/main.roc
+cp shop/main.roc original.roc
+if "$rook" new shop || "$rook" --directory shop generate Order --scope owner --write-access public; then
+	echo "Expected the CLI to refuse an existing app or an unsafe access policy" >&2
+	exit 1
+fi
+cmp original.roc shop/main.roc
 "$rook" -C shop generate Order --json --write-access public
 "$rook" -C shop check
 "$rook" roc test shop/main.roc

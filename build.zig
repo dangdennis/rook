@@ -10,6 +10,7 @@ const Rocky = @import("build/Rocky.zig");
 
 /// Every owning root `check` type-checks.
 const check_roots = [_][]const u8{
+    "tools/cli/main.roc",
     "libraries/rook/main.roc",
     "libraries/rook-server/main.roc",
     "libraries/rook-log/main.roc",
@@ -39,6 +40,7 @@ const check_roots = [_][]const u8{
 /// The roots whose expectations `test` runs. Not rook-auth-postgres, which stops
 /// the compiler (docs/roc-bugs.md, item 19).
 const test_roots = [_][]const u8{
+    "tools/cli/main.roc",
     "libraries/rook/main.roc",
     "libraries/rook-server/main.roc",
     "libraries/rook-log/main.roc",
@@ -62,9 +64,9 @@ const test_roots = [_][]const u8{
 const roc_dirs = [_][]const u8{ "benchmarks", "docs", "examples", "libraries", "platforms", "site", "tests", "tools" };
 
 /// The systems a release packs `rook` for; the names are in the archives' names.
-const kit_targets = [_]struct { name: []const u8, query: std.Target.Query }{
-    .{ .name = "linux-x86_64", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .musl } },
-    .{ .name = "macos-arm64", .query = .{ .cpu_arch = .aarch64, .os_tag = .macos, .os_version_min = .{ .semver = .{ .major = 11, .minor = 0, .patch = 0 } } } },
+const kit_targets = [_]struct { name: []const u8, roc: []const u8, query: std.Target.Query }{
+    .{ .name = "linux-x86_64", .roc = "x64musl", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .musl } },
+    .{ .name = "macos-arm64", .roc = "arm64mac", .query = .{ .cpu_arch = .aarch64, .os_tag = .macos, .os_version_min = .{ .semver = .{ .major = 11, .minor = 0, .patch = 0 } } } },
 };
 
 /// tools/rocky.zig built for `target`.
@@ -96,6 +98,7 @@ pub fn build(b: *Build) void {
     var r: Rocky = .{
         .b = b,
         .tool = tool,
+        .tools = b.step("tools", "Install rocky and rook into zig-out/bin"),
         .setup = undefined,
         .is_mac = host.os.tag == .macos,
         .is_linux_x64 = host.os.tag == .linux and host.cpu.arch == .x86_64,
@@ -112,16 +115,22 @@ pub fn build(b: *Build) void {
     r.top("setup", "Install the pinned Roc compiler locally", &.{&r.setup.step});
     const tools_test = &b.addRunArtifact(tool_tests).step;
     r.top("tools-test", "Run the unit tests of the Zig build helpers in tools/", &.{tools_test});
-    // One program under two names: `rook COMMAND` is `rocky rook COMMAND`.
-    // The second is a plain file: installing the artifact twice makes later steps run it as `rook`.
-    r.top("tools", "Install rocky and rook into zig-out/bin", &.{ &b.addInstallArtifact(tool, .{}).step, &b.addInstallBinFile(tool.getEmittedBin(), "rook").step });
+    // Bootstrap with just rocky. Container builds only need this part.
+    const install_rocky = &b.addInstallArtifact(tool, .{}).step;
+    r.top("rocky", "Install the native build helper", &.{install_rocky});
+    r.tools.dependOn(install_rocky);
+    const cli = r.buildApp("tools/cli/main.roc", ".build/rook", &.{"--opt=speed"});
+    r.tools.dependOn(r.after(&b.addInstallBinFile(b.path(".build/rook"), "rook").step, cli));
 
     // What an app in its own repository downloads: the libraries and a prebuilt `rook`.
     const kit = r.exec(&.{ "scripts/kit", "zig-out/kit" });
     for (kit_targets) |target| {
         const program = addTool(b, b.resolveTargetQuery(target.query));
         program.root_module.strip = true;
-        kit.dependOn(&b.addInstallFile(program.getEmittedBin(), b.fmt("kit/{s}/rook", .{target.name})).step);
+        kit.dependOn(&b.addInstallFile(program.getEmittedBin(), b.fmt("kit/{s}/rocky", .{target.name})).step);
+        const output = b.fmt(".build/rook-{s}", .{target.name});
+        const build_cli = r.buildApp("tools/cli/main.roc", output, &.{ "--opt=speed", b.fmt("--target={s}", .{target.roc}) });
+        kit.dependOn(r.after(&b.addInstallFile(b.path(output), b.fmt("kit/{s}/rook", .{target.name})).step, build_cli));
     }
     r.top("kit", "Pack the libraries and the rook command of HEAD for each system into zig-out/kit", &.{kit});
     const kit_test = r.exec(&.{ "scripts/test-kit", "zig-out/kit" });

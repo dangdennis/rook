@@ -20,7 +20,7 @@ COPY build.zig build.zig.zon toolchain.json .roc-version ./
 COPY build build
 COPY tools tools
 # Build through the repo graph so the CLI gets its pinned SQLite module.
-RUN /opt/zig/zig build tools && ./zig-out/bin/rocky setup
+RUN /opt/zig/zig build rocky && ./zig-out/bin/rocky setup
 # Railway rejects bind mounts, so copy the build inputs. Dockerfile.dockerignore limits the context.
 COPY libraries/rook libraries/rook
 COPY libraries/rook-log libraries/rook-log

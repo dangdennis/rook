@@ -28,6 +28,12 @@ for tool in zig cargo rustc rook; do
 	printf '#!/bin/sh\necho "$0" >> "$ROOK_TOOL_LOG"\nexit 1\n' >"$work/blocked/$tool"
 	chmod +x "$work/blocked/$tool"
 done
+# A compiler that exits before connecting must not cause a TCP timeout.
+if roc run tools/install/main.roc "$archive" false >"$work/refusal.log" 2>&1; then
+	echo "Installer accepted a failed compiler" >&2
+	exit 1
+fi
+grep -q 'InstallFailed' "$work/refusal.log" || { cat "$work/refusal.log" >&2; exit 1; }
 roc run tools/install/main.roc "$archive"
 mkdir "$work/project" "$work/source"
 roc run tools/cli/main.roc -C "$work/source" new shop

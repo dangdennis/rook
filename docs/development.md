@@ -27,7 +27,10 @@ zig build rook/dev     # the manual on http://127.0.0.1:8000
 
 Use `./scripts/roc run tools/cli/main.roc help` to try changes from source.
 Run `scripts/kit --install` to install the checkout as `rook` with the pinned
-compiler. Then run `./scripts/roc run rook help`. For a release installation
+compiler. Then run `./scripts/roc run rook help`. To select a different path
+to the same nightly, set `ROC` to the executable you want to use for both
+bundling and installation. The temporary loopback server runs only during
+a checkout install or its test. For a release installation
 with a system Roc, follow the [quickstart](pages/quickstart.md). A shorthand
 is scoped to the installing compiler version. Roc refuses to replace an
 existing name from a different URL. Use `zig build kit-test` to test repeated

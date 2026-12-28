@@ -62,8 +62,11 @@ Files :: [].{
 	write! = |path, text| Path.unix(path).write_bytes!(text.to_utf8()).map_err(|_| "Cannot write ${path}")
 
 	# Recursive walks skip symlinks. Explicit file arguments are accepted regardless of suffix.
-	walk! : Str, List(Str), List(Str) => Try(List(Str), Str)
-	walk! = |name, suffixes, skip| {
+	walk! : Str, List(Str) => Try(List(Str), Str)
+	walk! = |name, suffixes| walk_except!(name, suffixes, |_| False)
+
+	walk_except! : Str, List(Str), (Str -> Bool) => Try(List(Str), Str)
+	walk_except! = |name, suffixes, skip| {
 		root = Path.unix(name)
 		if !(root.is_dir!() ? |_| "Cannot read ${name}") {
 			if (!(root.exists!() ?? False)) return Err("Cannot read ${name}")
@@ -76,12 +79,14 @@ Files :: [].{
 			$dirs = $dirs.drop_last(1)
 			children = dir.list!() ? |_| "Cannot read ${dir.display()}"
 			for child in children {
-				kind = child.type!() ? |_| "Cannot read ${child.display()}"
-				path = child.to_str() ? |_| "Invalid UTF-8 path under ${name}"
-				if kind == IsDir and !skip.contains((child.filename() ?? child).display()) {
-					$dirs = $dirs.append(child)
-				} else if kind == IsFile and suffixes.any(|suffix| path.ends_with(suffix)) {
-					$files = $files.append(path)
+				if !skip((child.filename() ?? child).display()) {
+					kind = child.type!() ? |_| "Cannot read ${child.display()}"
+					path = child.to_str() ? |_| "Invalid UTF-8 path under ${name}"
+					if kind == IsDir {
+						$dirs = $dirs.append(child)
+					} else if kind == IsFile and suffixes.any(|suffix| path.ends_with(suffix)) {
+						$files = $files.append(path)
+					}
 				}
 			}
 		}

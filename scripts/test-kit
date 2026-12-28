@@ -112,7 +112,8 @@ serves() {
 }
 
 serves "$PWD/shop/main"
-# Exercise the supervisor, including a broken edit.
+# Exercise the supervisor, including broken edits and a change of watch roots.
+sed 's/Hello, /Alternate, /' shop/main.roc >shop/other.roc
 ROOK_PORT=$port roc run rook -C shop dev >dev.log 2>&1 &
 server=$!
 await_page() {
@@ -127,6 +128,10 @@ await_page() {
 	done
 }
 await_page "Hello, kit!"
+mkdir shop/.scratch-generate
+touch shop/.scratch-generate/staged.roc
+sleep 2
+[ "$(grep -c '^Building ' dev.log)" = 1 ] || { cat dev.log >&2; exit 1; }
 cp shop/main.roc good.roc
 printf '\nbroken = unbound_value\n' >>shop/main.roc
 tries=0
@@ -140,6 +145,23 @@ until grep -q 'Build failed' dev.log; do
 done
 await_page "Hello, kit!"
 sed 's/Hello, /Welcome, /' good.roc >shop/main.roc
+await_page "Welcome, kit!"
+cp shop/rook.toml good.toml
+printf '\n[invalid]\n' >>shop/rook.toml
+tries=0
+until grep -q 'Cannot reload project' dev.log; do
+	tries=$((tries + 1))
+	if [ "$tries" -ge 50 ]; then cat dev.log >&2; exit 1; fi
+	sleep 0.2
+done
+await_page "Welcome, kit!"
+sed 's/main.roc/other.roc/' good.toml >next.toml
+printf '\n[development]\nwatch = ["other.roc"]\n' >>next.toml
+mv next.toml shop/rook.toml
+await_page "Alternate, kit!"
+sed 's/Hello, /Reloaded, /' good.roc >shop/other.roc
+await_page "Reloaded, kit!"
+cp good.toml shop/rook.toml
 await_page "Welcome, kit!"
 stop_server
 if [ -s "$ROOK_TOOL_LOG" ]; then

@@ -12,7 +12,7 @@ Sql :: [].{
 		roots = if (paths.is_empty()) [Project.load!()?.settings.queries] else paths
 		var $files = Set.empty()
 		for root in roots {
-			found = Files.walk!(Files.resolve(cwd, root), [".sql"], [])?
+			found = Files.walk!(Files.resolve(cwd, root), [".sql"])?
 			for file in found {
 				$files = $files.insert(file)
 			}

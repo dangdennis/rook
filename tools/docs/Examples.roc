@@ -16,7 +16,7 @@ Examples :: [].{
 		sources = if (paths.is_empty()) defaults!(root)? else paths.map(|path| Files.resolve(cwd, path))
 		var $count = 0.U64
 		for path in sources {
-			files = Files.walk!(path, [".md", ".roc"], [])?
+			files = Files.walk!(path, [".md", ".roc"])?
 			for file in files.sort_with(Files.order) {
 				examples = find(file, Files.read!(file, 16777216)?)?
 				var $app = template

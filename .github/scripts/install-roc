@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Prepare only the compiler. Consumer tests fetch all Roc dependencies themselves.
+set -euo pipefail
+case "$RUNNER_OS-$RUNNER_ARCH" in
+    Linux-X64) key=linux_x86_64 ;;
+    macOS-ARM64) key=macos_apple_silicon ;;
+    *) echo "Unsupported runner $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+esac
+asset=$(jq -ec --arg key "$key" '.assets[$key]' toolchain.json)
+curl -fsSL --retry 3 "$(jq -r .url <<<"$asset")" -o "$RUNNER_TEMP/roc.tar.gz"
+echo "$(jq -r .sha256 <<<"$asset")  $RUNNER_TEMP/roc.tar.gz" | shasum -a 256 -c -
+mkdir -p .tools/roc
+tar -xzf "$RUNNER_TEMP/roc.tar.gz" --strip-components=1 -C .tools/roc
+test "$(.tools/roc/roc version)" = "Roc compiler version $(cat .roc-version)"
+echo "$PWD/.tools/roc" >>"$GITHUB_PATH"

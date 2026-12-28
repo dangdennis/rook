@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# The candidate and the stable release share one version, commit and asset URL.
+set -euo pipefail
+version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+tag=v$version
+archive=$(cat kit/bundle)
+[[ $archive =~ ^[[:alnum:]]+\.tar\.zst$ ]]
+url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$archive"
+notes="docs/changes/$version.md"
+export GH_REPO=$GITHUB_REPOSITORY
+
+fail() { echo "::error::$*" >&2; exit 1; }
+download() {
+    curl -fsSL --retry 4 --retry-all-errors "$1" -o "$RUNNER_TEMP/download" || fail "Cannot download $1"
+    cmp "$2" "$RUNNER_TEMP/download" || fail "Contents differ at $1"
+}
+
+if [[ $1 == prepare ]]; then
+    test -s "$notes"
+    test "$(cat .roc-version)" = "$(jq -er .version toolchain.json)"
+    for page in README.md docs/pages/quickstart.md; do
+        grep -Fq "roc install rook $url" "$page" || fail "Check the install command in $page"
+    done
+    web=platforms/web/package.json
+    asset=$(jq -er .asset "$web")
+    echo "$(jq -er .sha256 "$web")  platforms/web/dist/$asset" | sha256sum -c -
+    download "https://github.com/$(jq -er .repository "$web")/releases/download/$(jq -er .tag "$web")/$asset" "platforms/web/dist/$asset"
+    (cd kit && sha256sum "$archive" >SHA256SUMS)
+    echo "url=$url" >>"$GITHUB_OUTPUT"
+    printf 'Commit `%s` · Roc `%s` · Rook `%s`\n\n' "$GITHUB_SHA" "$(cat .roc-version)" "$version" >>"$GITHUB_STEP_SUMMARY"
+    cat kit/SHA256SUMS >>"$GITHUB_STEP_SUMMARY"
+    exit 0
+fi
+
+[[ $1 == candidate || $1 == promote ]] || fail "Unknown release operation"
+(cd kit && sha256sum -c SHA256SUMS)
+[[ $(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha) == "$GITHUB_SHA" ]] || fail "The branch changed. Check the release commit."
+git ls-remote --tags --refs "https://github.com/$GH_REPO.git" >"$RUNNER_TEMP/tags"
+# Reuse an asset only when the tag and the public bytes both match.
+existing() {
+    local sha
+    sha=$(awk -v ref="refs/tags/$1" '$2 == ref { print $1 }' "$RUNNER_TEMP/tags")
+    [[ -n $sha ]] || return 1
+    [[ $sha == "$GITHUB_SHA" ]] || fail "Tag $1 belongs to $sha"
+    download "https://github.com/$GH_REPO/releases/download/$1/$(basename "$2")" "$2"
+}
+
+test -s packages/order
+pending=()
+while read -r name; do
+    files=(packages/"$name"/*.tar.zst)
+    [[ ${#files[@]} == 1 && -s ${files[0]} ]] || fail "Expected one archive for $name"
+    if ! existing "$name-$version" "${files[0]}"; then pending+=("$name"); fi
+done < packages/order
+
+if existing "$tag" "kit/$archive"; then
+    [[ $(gh release view "$tag" --json isPrerelease --jq .isPrerelease) == true ]] || fail "$tag is already stable"
+elif [[ $1 == candidate ]]; then
+    {
+        printf 'Install with Roc %s\n\n```sh\nroc install rook %s\nroc run rook new shop\n```\n\n' "$(cat .roc-version)" "$url"
+        cat "$notes"
+    } >"$RUNNER_TEMP/notes.md"
+    gh release create "$tag" "kit/$archive" kit/SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false \
+        --title "Rook $version" --notes-file "$RUNNER_TEMP/notes.md"
+    download "$url" "kit/$archive"
+else
+    fail "Missing candidate $tag"
+fi
+[[ $1 == promote ]] || exit 0
+
+for name in "${pending[@]}"; do
+    files=(packages/"$name"/*.tar.zst)
+    gh release create "$name-$version" "${files[0]}" --target "$GITHUB_SHA" --latest=false \
+        --title "$name $version" --notes-file "packages/$name/notes.md"
+    download "https://github.com/$GH_REPO/releases/download/$name-$version/$(basename "${files[0]}")" "${files[0]}"
+done
+gh release edit "$tag" --prerelease=false --latest
+[[ $(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) == "$tag" ]]
+download "$url" "kit/$archive"
+printf 'Published [%s](%s)\n\n```sh\nroc install rook %s\n```\n' "$tag" "https://github.com/$GH_REPO/releases/tag/$tag" "$url" >>"$GITHUB_STEP_SUMMARY"

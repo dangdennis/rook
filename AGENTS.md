@@ -3,13 +3,13 @@
 ## Set up and check
 
 ```sh
-mise trust && mise run setup   # Zig, the Roc compiler, every Roc package, rook-helper and rook
+mise trust && mise run setup   # Zig, the Roc compiler, every Roc package
 mise run check                 # the quick checks, while you work
 mise run ci                    # every check this machine supports: the proof to merge on
 mise run doctor                # what is missing or the wrong version, and the fix
 ```
 
-- Run other steps as `mise exec -- zig build STEP`; `zig build` alone lists them.
+- Run other steps as `mise exec -- zig build STEP`; `zig build -l` lists them.
   Rook's native platform and workers need `mise run setup:platform`.
 - Behind a proxy, setup works as is: it downloads Roc packages with curl
   (`HTTPS_PROXY`, `CURL_CA_BUNDLE`), and falls back to Zig's PyPI wheel where
@@ -19,7 +19,7 @@ mise run doctor                # what is missing or the wrong version, and the f
 - GitHub's workflows start only by hand. Don't add `push`, `pull_request` or
   `schedule` triggers; start one with `gh workflow run` for a system you lack.
 - No mise in a sandbox? `npm install -g @jdxcode/mise` installs it.
-- Don't add Python. The Rook CLI is Roc (`tools/cli/`). Native tooling is
+- Don't add Python. The Rook app runs on Basic CLI (`tools/cli/`). Native tooling is
   Zig (`tools/`, `build/`) and POSIX shell (`scripts/`).
 
 ## Entire

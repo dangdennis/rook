@@ -47,7 +47,7 @@ pub const Steps = struct {
         demo.step.dependOn(s.app("counter", "examples/counter/main.roc"));
         r.top("rook/demo-postgres", "Serve the counter example on a throwaway PostgreSQL database (Ctrl-C stops and removes it)", &.{&demo.step});
 
-        const docs = s.tool(&.{ "rook", "export", ".build/rook-tests", ".build/manual" });
+        const docs = r.framework(&.{ "export", ".build/rook-tests", ".build/manual" });
         docs.step.dependOn(s.app("manual", "docs/main.roc"));
         docs.step.dependOn(s.app("rook-tests", "tests/main.roc"));
         r.top("rook/docs", "Export the manual into dist/ and check its links", &.{&docs.step});
@@ -63,26 +63,26 @@ pub const Steps = struct {
         s.ci("rook/test-site", site_tests);
         r.top("rook/site-image", "Build the website's Docker image, rook-site (needs a running Docker daemon)", &.{r.exec(&.{ "docker", "build", "-f", "site/Dockerfile", "-t", "rook-site", "." })});
 
-        const bench = s.tool(&.{ "rook", "bench", ".build/manual", ".build/counter" });
+        const bench = s.tool(&.{ "bench", ".build/manual", ".build/counter" });
         s.needsBenchApps(&bench.step);
         r.top("rook/bench", "Benchmark the manual and the SQLite counter over loopback into .build/bench.json (ROOK_BENCH_N requests)", &.{&bench.step});
         const bench_all = r.pg(".", &.{});
         r.addToolArg(bench_all);
-        bench_all.addArgs(&.{ "rook", "bench", ".build/manual", ".build/counter", "--postgres" });
+        bench_all.addArgs(&.{ "bench", ".build/manual", ".build/counter", "--postgres" });
         s.needsBenchApps(&bench_all.step);
         r.top("rook/bench-all", "Benchmark the manual and the counter on SQLite and a throwaway PostgreSQL into .build/bench-all.json", &.{&bench_all.step});
-        r.top("rook/bench-build", "Measure cold builds of the example apps into .build/bench-build.json", &.{&s.tool(&.{ "rook", "bench-build" }).step});
+        r.top("rook/bench-build", "Measure cold builds of the example apps into .build/bench-build.json", &.{&s.tool(&.{"bench-build"}).step});
         const chapters = r.pg(".", &.{});
         r.addToolArg(chapters);
-        chapters.addArgs(&.{ "rook", "bench-chapters", ".build/chapter-bench" });
+        chapters.addArgs(&.{ "bench-chapters", ".build/chapter-bench" });
         chapters.step.dependOn(s.quietApp("chapter-bench", "tests/chapter/main.roc"));
         r.top("rook/bench-chapters", "Measure the chapter workload on a throwaway PostgreSQL, one JSON line per measurement on stdout", &.{&chapters.step});
 
-        const codegen = s.tool(&.{ "rook", "dbos-codegen" });
+        const codegen = s.tool(&.{"dbos-codegen"});
         codegen.addPassthruArgs();
         r.top("rook/dbos-codegen", "Generate a DBOS app's Roc and Rust job bindings: zig build rook/dbos-codegen -- MANIFEST [--check]", &.{&codegen.step});
-        r.top("rook/dbos-worker", "Link the Roc DBOS handler into the SDK worker (in a stage prepared with --dbos)", &.{&s.tool(&.{ "rook", "dbos-worker" }).step});
-        r.top("rook/dbos-worker-test", "Link the DBOS worker and run its protocol tests (in a stage prepared with --dbos)", &.{&s.tool(&.{ "rook", "dbos-worker", "--test" }).step});
+        r.top("rook/dbos-worker", "Link the Roc DBOS handler into the SDK worker (in a stage prepared with --dbos)", &.{&s.tool(&.{"dbos-worker"}).step});
+        r.top("rook/dbos-worker-test", "Link the DBOS worker and run its protocol tests (in a stage prepared with --dbos)", &.{&s.tool(&.{ "dbos-worker", "--test" }).step});
     }
 
     fn tool(s: *Steps, args: []const []const u8) *Step.Run {
@@ -99,7 +99,7 @@ pub const Steps = struct {
         const r = s.r;
         const command = r.b.addSystemCommand(&.{ "sh", "-c", "exec \"$0\" \"$@\" >&2" });
         command.setCwd(r.b.path("."));
-        command.addArtifactArg(r.tool);
+        r.addToolArg(command);
         command.addArgs(&.{ "build", source, r.b.fmt(".build/{s}", .{name}), "--opt=speed" });
         command.setName(r.b.fmt("build .build/{s}", .{name}));
         command.step.dependOn(&r.setup.step);

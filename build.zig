@@ -1,4 +1,4 @@
-//! Rook's commands. `zig build` alone lists them; `zig build STEP` runs one.
+//! Rook's commands. `zig build` bundles the Rook app. `zig build -l` lists the other steps.
 //!
 //! Steps that compile Roc first run `setup`, which installs the pinned
 //! compiler into .tools/ when it is missing and otherwise does nothing.
@@ -11,6 +11,7 @@ const BuildGraph = @import("build/BuildGraph.zig");
 /// Every owning root `check` type-checks.
 const check_roots = [_][]const u8{
     "tools/cli/main.roc",
+    "tools/install/main.roc",
     "libraries/rook/main.roc",
     "libraries/rook-server/main.roc",
     "libraries/rook-log/main.roc",
@@ -41,6 +42,7 @@ const check_roots = [_][]const u8{
 /// the compiler (docs/roc-bugs.md, item 19).
 const test_roots = [_][]const u8{
     "tools/cli/main.roc",
+    "tools/install/main.roc",
     "libraries/rook/main.roc",
     "libraries/rook-server/main.roc",
     "libraries/rook-log/main.roc",
@@ -63,38 +65,21 @@ const test_roots = [_][]const u8{
 
 const roc_dirs = [_][]const u8{ "benchmarks", "docs", "examples", "libraries", "platforms", "site", "tests", "tools" };
 
-/// The systems a release packs `rook` for; the names are in the archives' names.
-const kit_targets = [_]struct { name: []const u8, roc: []const u8, query: std.Target.Query }{
-    .{ .name = "linux-x86_64", .roc = "x64musl", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .musl } },
-    .{ .name = "macos-arm64", .roc = "arm64mac", .query = .{ .cpu_arch = .aarch64, .os_tag = .macos, .os_version_min = .{ .semver = .{ .major = 11, .minor = 0, .patch = 0 } } } },
-};
-
-/// tools/rook-helper.zig built for `target`.
-fn addTool(b: *Build, target: Build.ResolvedTarget) *Step.Compile {
-    const tool = b.addExecutable(.{
-        .name = "rook-helper",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/rook-helper.zig"),
-            .target = target,
-            .optimize = .ReleaseSafe,
-            .link_libc = true,
-        }),
-    });
-    return tool;
-}
-
 pub fn build(b: *Build) void {
     // Steps depend on PATH and ROOK_PARALLEL_BUILDS, which Zig's cache of this
     // function's result ignores.
     b.graph.poisonCache();
-    const tool = addTool(b, b.graph.host);
-    const tool_tests = b.addTest(.{ .root_module = tool.root_module });
-
+    const repo_module = b.createModule(.{
+        .root_source_file = b.path("tools/native.zig"),
+        .target = b.graph.host,
+        .optimize = .ReleaseSafe,
+        .link_libc = true,
+    });
+    const tool_tests = b.addTest(.{ .root_module = repo_module });
     const host = b.graph.host.result;
     var r: BuildGraph = .{
         .b = b,
-        .tool = tool,
-        .tools = b.step("tools", "Install rook-helper and rook into zig-out/bin"),
+        .tool = b.addExecutable(.{ .name = "repo", .root_module = repo_module }),
         .setup = undefined,
         .is_mac = host.os.tag == .macos,
         .is_linux_x64 = host.os.tag == .linux and host.cpu.arch == .x86_64,
@@ -102,33 +87,19 @@ pub fn build(b: *Build) void {
     };
     r.setup = r.toolRun(&.{"setup"});
 
-    // `zig build` alone lists the steps, as `zig build -l` does.
-    const list = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "-l" });
-    list.setCwd(b.path("."));
-    b.default_step.dependOn(&list.step);
-
     // Setup
     r.top("setup", "Install the pinned Roc compiler locally", &.{&r.setup.step});
     const tools_test = &b.addRunArtifact(tool_tests).step;
     r.top("tools-test", "Run the unit tests of the Zig build helpers in tools/", &.{tools_test});
-    // Bootstrap with just rook-helper. Container builds only need this part.
-    const install_helper = &b.addInstallArtifact(tool, .{}).step;
-    r.top("rook-helper", "Install the native build helper", &.{install_helper});
-    r.tools.dependOn(install_helper);
-    const cli = r.buildApp("tools/cli/main.roc", ".build/rook", &.{"--opt=speed"});
-    r.tools.dependOn(r.after(&b.addInstallBinFile(b.path(".build/rook"), "rook").step, cli));
 
-    // What an app in its own repository downloads: the libraries and a prebuilt `rook`.
+    const repo = r.toolRun(&.{});
+    repo.addPassthruArgs();
+    r.top("repo", "Run a private repository operation (pass arguments after --)", &.{&repo.step});
+
     const kit = r.exec(&.{ "scripts/kit", "zig-out/kit" });
-    for (kit_targets) |target| {
-        const program = addTool(b, b.resolveTargetQuery(target.query));
-        program.root_module.strip = true;
-        kit.dependOn(&b.addInstallFile(program.getEmittedBin(), b.fmt("kit/{s}/rook-helper", .{target.name})).step);
-        const output = b.fmt(".build/rook-{s}", .{target.name});
-        const build_cli = r.buildApp("tools/cli/main.roc", output, &.{ "--opt=speed", b.fmt("--target={s}", .{target.roc}) });
-        kit.dependOn(r.after(&b.addInstallFile(b.path(output), b.fmt("kit/{s}/rook", .{target.name})).step, build_cli));
-    }
-    r.top("kit", "Pack the libraries and the rook command of HEAD for each system into zig-out/kit", &.{kit});
+    kit.dependOn(&r.setup.step);
+    b.getInstallStep().dependOn(kit);
+    r.top("kit", "Bundle the app for roc install rook", &.{kit});
     const kit_test = r.exec(&.{ "scripts/test-kit", "zig-out/kit" });
     kit_test.dependOn(kit);
     r.top("kit-test", "Create, build and serve an app outside the repository with the packed kit (needs the network)", &.{kit_test});

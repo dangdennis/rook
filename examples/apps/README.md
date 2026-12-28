@@ -1,6 +1,6 @@
 # Rook app gallery
 
-Start with [Tempo](tempo/main.roc) to see a whole Rook app on one screen. Read down the table to see what moves into a module as an app takes on another responsibility. All four target Roc 0.1.0 and use the same Rook packages.
+Start with [Tempo](tempo/main.roc) to see a whole Rook app on one screen. Read down the table to see what moves into a module as an app takes on another responsibility. All four target the [pinned Roc nightly](../../.roc-version) and use the same Rook packages.
 
 | App | Shape | Try it | What the extra structure buys |
 | --- | --- | --- | --- |
@@ -14,10 +14,10 @@ Start with [Tempo](tempo/main.roc) to see a whole Rook app on one screen. Read d
 From the repository root, run the following commands. Each app listens on loopback at [http://127.0.0.1:8000](http://127.0.0.1:8000). Stop the current app with Ctrl-C before starting another, or set a different `ROOK_PORT`.
 
 ```sh
-rook -C examples/apps/tempo dev
+roc run rook -C examples/apps/tempo dev
 ```
 
-Pass `phrasebook`, `guestbook` or `toolcrib` in place of `tempo`. `mise run setup` builds `rook` into `zig-out/bin`; put that directory on your PATH. To inspect a compiled app without starting a server or opening its database, use `rook -C examples/apps/toolcrib routes` or `rook -C examples/apps/toolcrib openapi`.
+Pass `phrasebook`, `guestbook` or `toolcrib` in place of `tempo`. Use the [Roc installation instructions](../../README.md#use-it-in-your-own-app). To run from the checkout, replace `roc run rook` with `./scripts/roc run tools/cli/main.roc`. To inspect a compiled app without starting a server or opening its database, use `roc run rook -C examples/apps/toolcrib routes` or `roc run rook -C examples/apps/toolcrib openapi`.
 
 ### Tempo
 
@@ -38,14 +38,14 @@ Open the guestbook in a browser and sign it. Restart the app and the entry is st
 
 ### Tool Crib
 
-Start with `rook -C examples/apps/toolcrib dev`. The public index links to JSON tool details. Without configured members, all lending operations return 401.
+Start with `roc run rook -C examples/apps/toolcrib dev`. The public index links to JSON tool details. Without configured members, all lending operations return 401.
 
 To try lending, stop the read-only server. In one terminal, generate a local member token and start the app on a different port as a background job.
 
 ```sh
 export TOKEN="$(openssl rand -hex 24)"
 export ROOK_PRINCIPALS="[{\"owner\":\"jo\",\"token\":\"$TOKEN\"}]"
-ROOK_PORT=8001 rook -C examples/apps/toolcrib dev &
+ROOK_PORT=8001 roc run rook -C examples/apps/toolcrib dev &
 ```
 
 Once the server prints its listening address, run these commands in the same terminal.
@@ -73,6 +73,6 @@ zig build examples/gallery
 zig build examples/gallery-postgres
 ```
 
-Use `rook -C examples/apps/tempo test` to run one app’s Roc expectations. The first gallery step runs those expectations for every app, builds the four binaries, inspects their routes and exercises them over HTTP with temporary SQLite files where needed. The second runs Tool Crib against a disposable PostgreSQL cluster, including concurrent checkout, owner-only return and restart.
+Use `roc test examples/apps/tempo/main.roc` to run one app’s Roc expectations. The first gallery step runs those expectations for every app, builds the four binaries, inspects their routes and exercises them over HTTP with temporary SQLite files where needed. The second runs Tool Crib against a disposable PostgreSQL cluster, including concurrent checkout, owner-only return and restart.
 
 For another way to organize an app, see [Storefront](storefront/Orders.roc) for a generated resource. When an operation must survive process failure, continue to the existing [durable order workflow](../../examples/order-workflow/README.md) for a web process, worker and optional React client.

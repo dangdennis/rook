@@ -18,7 +18,7 @@ Settings := {
 	defaults = Settings.{
 		entry: "main.roc",
 		output: ".rook/server",
-		options: ["--opt=speed"],
+		options: ["--opt=dev"],
 		hooks: ["routes"],
 		dev_options: ["--opt=dev"],
 		watch: ["."],

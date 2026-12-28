@@ -51,6 +51,4 @@ jobs:
           brew install postgresql@16
           echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
       - name: Verify native password hashing and a TLS transaction from the bundle
-        run: |
-          zig build tools
-          zig-out/bin/rook-helper pg-tls zig-out/bin/rook-helper web-package-verify "$RUNNER_TEMP/bundle"
+        run: zig build web/verify-bundle -- "$RUNNER_TEMP/bundle"

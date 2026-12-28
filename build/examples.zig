@@ -31,12 +31,11 @@ const Steps = struct {
         return s.r.buildApp(b.fmt("{s}/{s}", .{ dir, source }), b.fmt("{s}/.build/{s}", .{ dir, name }), &.{"--opt=speed"});
     }
 
-    /// A rook-tests suite, given the rook-helper tool when `tool`; `needs` run first.
-    fn suite(s: *Steps, name: []const u8, postgres: bool, tool: bool, needs: []const *Step) *Step {
+    /// Run a rook-tests suite after its app builds.
+    fn suite(s: *Steps, name: []const u8, postgres: bool, needs: []const *Step) *Step {
         const driver = "../.build/rook-tests";
         const command = if (postgres) s.r.pg(dir, &.{driver}) else s.r.runIn(dir, &.{driver});
         command.addArg(name);
-        if (tool) s.r.addToolArg(command);
         command.step.dependOn(&s.r.setup.step);
         command.step.dependOn(s.r.buildApp("tests/main.roc", ".build/rook-tests", &.{"--opt=speed"}));
         for (needs) |need| command.step.dependOn(need);
@@ -72,17 +71,17 @@ pub fn add(r: *BuildGraph, native: bool) void {
     var gallery_needs: [2 * gallery.len]*Step = undefined;
     for (gallery, 0..) |name, i| {
         gallery_needs[2 * i] = s.app(b.fmt("app-{s}", .{name}), b.fmt("apps/{s}/main.roc", .{name}));
-        gallery_needs[2 * i + 1] = &r.runTool(&.{ "rook", "-C", b.fmt("{s}/apps/{s}", .{ dir, name }), "test" }).step;
+        gallery_needs[2 * i + 1] = &r.runTool(&.{ "roc", "test", b.fmt("{s}/apps/{s}/main.roc", .{ dir, name }) }).step;
     }
-    const gallery_step = if (native) s.suite("gallery", false, true, &gallery_needs) else &b.addFail(no_host).step;
+    const gallery_step = if (native) s.suite("gallery", false, &gallery_needs) else &b.addFail(no_host).step;
     r.top("examples/gallery", "Test the four gallery apps: expectations, routes, HTTP and restarts on SQLite", &.{gallery_step});
     if (native) r.ci(gallery_step) else r.ciSkip("examples/gallery", no_host);
-    const gallery_postgres = if (native) s.suite("gallery-postgres", true, true, &.{s.app("app-toolcrib", "apps/toolcrib/main.roc")}) else &b.addFail(no_host).step;
+    const gallery_postgres = if (native) s.suite("gallery-postgres", true, &.{s.app("app-toolcrib", "apps/toolcrib/main.roc")}) else &b.addFail(no_host).step;
     r.top("examples/gallery-postgres", "Test Tool Crib's HTTP and restart scenarios on a throwaway PostgreSQL cluster", &.{gallery_postgres});
     if (native) r.ci(gallery_postgres) else r.ciSkip("examples/gallery-postgres", no_host);
     r.top("examples/storefront", "Build the storefront app", &.{s.app("app-storefront", "apps/storefront/main.roc")});
 
-    const tests = s.suite("examples", false, false, &.{
+    const tests = s.suite("examples", false, &.{
         s.app("http", "http/main.roc"),
         s.app("todo-tests", "todo/tests.roc"),
         s.app("agents-tests", "agents/tests.roc"),

@@ -7,21 +7,21 @@ import Value
 
 Features :: [].{
 	run! : Str => Try({}, Str)
-	run! = |helper| {
+	run! = |repo| {
 		for args in [["help", "generate"], ["generate", "--help"]] {
-			help = Tool.run!(helper, ["rook"].concat(args), "")?
+			help = Tool.framework!(args, "")?
 			Check.that!("generator help explains owner access outside an app", help.ok and help.output.contains("--scope owner"), help.output)?
 		}
-		custom_startups!(helper)?
+		custom_startups!()?
 		Tool.mkdir!("apps")?
-		Tool.scratch_in!("apps", "tmp", |dir| generated!(helper, dir))?
+		Tool.scratch_in!("apps", "tmp", |dir| generated!(repo, dir))?
 		Check.say!("Passed generated feature workflows on SQLite and PostgreSQL, route/spec inspection, and cross-domain ID rejection.")
 	}
 }
 
-resource! = |helper, target, args| Tool.run!(helper, ["rook", "-C", target, "generate"].concat(args), "")
+resource! = |target, args| Tool.framework!(["-C", target, "generate"].concat(args), "")
 
-custom_startups! = |helper| {
+custom_startups! = || {
 	simple = Tool.read!("tools/templates/simple.roc")?
 	database = Tool.read!("tools/templates/main.roc")?
 	for (label, source, scope) in [
@@ -36,7 +36,7 @@ custom_startups! = |helper| {
 				name = dir.split_on("/").last() ?? dir
 				text = source.replace_each("__APP__", name)
 				Tool.write!(main, text)?
-				result = resource!(helper, dir, ["Note", "--json"].concat(scope))?
+				result = resource!(dir, ["Note", "--json"].concat(scope))?
 				Check.that!("a starter with ${label} is refused as custom", !result.ok and result.stderr.with_ascii_lowercased().contains("custom"), result.output)?
 				Check.that!("and left as it was", Tool.read!(main)? == text and Tool.list!(dir)? == [main], Str.inspect(Tool.list!(dir)))
 			},
@@ -52,12 +52,12 @@ helpers = [
 	"# Later: users : Identity.Registry",
 ]
 
-generated! = |helper, dir| {
+generated! = |repo, dir| {
 	main = "${dir}/main.roc"
 	simple = Tool.read!("tools/templates/simple.roc")?
 	Tool.write!(main, "${simple.replace_each("Hello,", "Welcome,")}\n\n${Str.join_with(helpers, "\n\n")}\n")?
 	Tool.call!("scripts/roc", ["fmt", main])?
-	Tool.call!(helper, ["build", main, ".build/simple-feature-tests", "--opt=speed"])?
+	Tool.call!(repo, ["build", main, ".build/simple-feature-tests", "--opt=speed"])?
 	Server.with!(
 		".build/simple-feature-tests",
 		[("ROOK_BACKEND", "invalid")],
@@ -65,7 +65,7 @@ generated! = |helper, dir| {
 	)?
 	original = Tool.read!(main)?
 	for flags in [["--write-access=owner"], ["--scope", "owner", "--write-access", "public"], ["--layout", "other"]] {
-		refused = resource!(helper, dir, ["Order"].concat(flags))?
+		refused = resource!(dir, ["Order"].concat(flags))?
 		Check.that!("invalid feature options leave the starter intact", !refused.ok and Tool.read!(main)? == original and !Tool.exists!("${dir}/Orders.roc"), refused.output)?
 	}
 	for (singular, args) in [
@@ -73,8 +73,8 @@ generated! = |helper, dir| {
 		("Invoice", ["--layout=context"]),
 		("Note", ["--json", "--write-access", "owner", "--layout", "context", "--scope", "owner"]),
 	] {
-		result = resource!(helper, dir, [singular].concat(args))?
-		Check.that!("rook resource ${singular} ${Str.join_with(args, " ")}", result.ok, result.output)?
+		result = resource!(dir, [singular].concat(args))?
+		Check.that!("roc run rook generate ${singular} ${Str.join_with(args, " ")}", result.ok, result.output)?
 	}
 	Check.that!("a context layout keeps its store apart", Tool.exists!("${dir}/InvoicesStore.roc") and !Tool.exists!("${dir}/OrdersStore.roc"), "")?
 	text = Tool.read!(main)?
@@ -85,21 +85,21 @@ generated! = |helper, dir| {
 	Check.that!("Orders declares its title limit once", orders.split_on(limit).len() == 2, orders)?
 	Tool.write!(feature, orders.replace_each(limit, "Schema.text({ trim: True, min_bytes: 1, max_bytes: 80 })"))?
 	before = Tool.read!(main)?
-	again = resource!(helper, dir, ["Order", "--json", "--write-access", "public"])?
+	again = resource!(dir, ["Order", "--json", "--write-access", "public"])?
 	Check.that!("a duplicate resource is refused", !again.ok and Tool.read!(main)? == before, again.output)?
 	binary = ".build/generated-feature-tests"
-	Tool.call!(helper, ["build", main, binary, "--opt=speed"])?
+	Tool.call!(repo, ["build", main, binary, "--opt=speed"])?
 	catalog = Catalog.inspect!(binary, [("ROOK_BACKEND", "invalid")])?
-	spec!(helper, catalog.actions)?
+	spec!(catalog.actions)?
 	Tool.scratch!(|tmp| exercise!(binary, [("ROOK_BACKEND", "sqlite"), ("ROOK_DB", "${tmp}/app.sqlite")]))?
 	exercise!(binary, [("ROOK_BACKEND", "postgres")])?
 	Tool.write!(main, "${before}\nwrong : Invoices.Id -> Str\nwrong = |id| Orders.show.href(id)\n")?
-	check = Tool.run!(helper, ["roc", "check", main, "--no-cache"], "")?
+	check = Tool.run!(repo, ["roc", "check", main, "--no-cache"], "")?
 	Check.that!("an Invoices.Id is not an Orders.Id", !check.ok and check.output.contains("Invoices.Id") and check.output.contains("Orders.Id"), check.output)
 }
 
-spec! = |helper, actions| {
-	spec = Catalog.spec!(helper, "test", actions)?
+spec! = |actions| {
+	spec = Catalog.spec!("test", actions)?
 	at = |path| Catalog.at(spec, path) ?? spec
 	page = "[{\"in\": \"query\", \"name\": \"limit\", \"required\": false, \"schema\": {\"type\": \"integer\", \"minimum\": 1, \"maximum\": 100, \"default\": 50}}, {\"in\": \"query\", \"name\": \"offset\", \"required\": false, \"schema\": {\"type\": \"integer\", \"minimum\": 0, \"maximum\": 100000, \"default\": 0}}]"
 	for path in ["/orders", "/api/orders"] {

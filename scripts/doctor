@@ -4,7 +4,7 @@
 # `mise run check` needs is missing or wrong; the platform, orders example and agent
 # tools are only needed for those areas, so they are listed but never fail it.
 #
-# (`rook doctor` is different: it checks a Rook app, not this machine.)
+# (`roc run rook doctor` is different: it checks a Rook app, not this machine.)
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -45,7 +45,7 @@ row check zig "$(found zig version)" "$(wanted zig)" "mise run setup"
 row check curl "$(found curl --version)" "" "install curl"
 
 roc=""
-if [ -x .tools/roc/roc ]; then roc=$(.tools/roc/roc version 2>&1 | version_in); fi
+if [ -x .tools/roc/roc ]; then roc=$(.tools/roc/roc version 2>&1 | sed 's/^Roc compiler version //'); fi
 row check roc "$roc" "$(cat .roc-version)" "mise run setup"
 
 # Every package the sources name, by the hash its URL ends in.
@@ -60,10 +60,6 @@ done
 packages=""
 if [ "$missing" -eq 0 ]; then packages="$needed cached"; fi
 row check "roc packages" "$packages" "" "mise run setup ($missing of $needed not cached)"
-
-tools=""
-if [ -x zig-out/bin/rook-helper ] && [ -x zig-out/bin/rook ]; then tools=built; fi
-row check "rook-helper, rook" "$tools" "" "mise run setup"
 
 row platform rust "$(found rustc --version)" "$(wanted rust)" "mise run setup:platform"
 row platform protoc "$(found protoc --version)" "$(wanted protoc)" "mise run setup:platform"

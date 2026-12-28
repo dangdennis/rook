@@ -169,9 +169,9 @@ stops `roc check --no-cache` and `roc test` with a trap. Nightlies before
 
 ## Tool, syntax and documentation problems
 
-11. **The package downloader does not use `HTTPS_PROXY`.** `rook-helper setup`
-    fetches every bundle with curl into `.cache/roc/packages/<hash>/`, and the
-    `rook-helper` tool passes `--replace-dep`.
+11. **The package downloader does not use `HTTPS_PROXY`.** `zig build setup`
+    uses curl behind a proxy to cache bundles in `.cache/roc/packages/<hash>/`, and the
+    repository build passes `--replace-dep`.
 12. **`Ok({ db })` reads `{ db }` as a block, not a record.** Write
     `{ db: db }`.
 13. **In an app on the built-in Echo platform, a type named `Echo` collides

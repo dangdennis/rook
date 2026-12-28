@@ -11,8 +11,8 @@ import Files
 import Project
 
 Dev :: [].{
-	run! : Project, Path, System.Unix => Try(I32, Str)
-	run! = |app, helper, unix| {
+	run! : Project, System.Unix => Try(I32, Str)
+	run! = |app, unix| {
 		Signal.catch!([Interrupt, Terminate(unix)]) ? |_| "Cannot catch shutdown signals"
 		var $previous = Err(FirstBuild)
 		var $server = Err(Stopped)
@@ -26,9 +26,9 @@ Dev :: [].{
 			if Ok(current) != $previous {
 				$previous = Ok(current)
 				_ = Stdout.line!("Building ${app.entry}")
-				match app.build!(helper, Development) {
-					Err(_) => {
-						_ = Stderr.line!("Build failed. Waiting for edits.")
+				match app.build!(Development) {
+					Err(reason) => {
+						_ = Stderr.line!("Build failed. ${reason} Waiting for edits.")
 					}
 					Ok(binary) => {
 						stop!($server)
@@ -47,7 +47,7 @@ Dev :: [].{
 
 extensions = [".roc", ".sql", ".css", ".js", ".html", ".svg"]
 
-skipped = [".rook", ".git", "build", ".build", ".cache", ".zig-cache", "zig-out"]
+skipped = [".rook", ".git", "build", ".build", ".cache", ".zig-cache", "zig-out", "vendor"]
 
 # Compare metadata only. Directory enumeration order may change between polls.
 snapshot! : Project => List((Str, U64, I128))

@@ -22,7 +22,7 @@ Starter :: [].{
 		init!,
 	})
 
-	## If `ROOK_INSPECT=routes`, print the route catalog as JSON and exit. `rook routes`
+	## If `ROOK_INSPECT=routes`, print the route catalog as JSON and exit. `roc run rook routes`
 	## and the OpenAPI tools read it. Call it first in `config!`, before the app opens
 	## resources.
 	inspect! : Route.Registry(action) => Try({}, [Exit(I64)])

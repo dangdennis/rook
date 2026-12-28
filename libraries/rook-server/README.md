@@ -43,6 +43,6 @@ For rotation set `SECRET_KEY_PREVIOUS` to the old key and `SECRET_KEY` to the ne
 | Settings | Read and validate the environment with `read!`, `port!`, `millis!`, `origins!`, `hosts!` and `keys!`. Use `dev_keys!` only for a local fallback. Blank values count as missing. |
 | Local | `config!` for an app on loopback: `ROOK_PORT` (8000 when unset), 16 KiB bodies and `/metrics`. |
 | Credentials | `load!` and `required!` read the principals of an `Identity` app from `ROOK_PRINCIPALS`; a message never shows a token. |
-| Starter | `program(registry, init!)`: the edge, loopback hosts and `Local.config!` in one call, as `rook new` writes it. `inspect!` prints the route catalog when `ROOK_INSPECT=routes`. |
+| Starter | `program(registry, init!)`: the edge, loopback hosts and `Local.config!` in one call, as `roc run rook new` writes it. `inspect!` prints the route catalog when `ROOK_INSPECT=routes`. |
 
 The package runs on Rook's [web platform](../../platforms/web/README.md). Give your app the `pf` URL that `rook-server/main.roc` has, because Roc allows one platform in a build.

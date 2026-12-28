@@ -4,12 +4,12 @@ import SQLite
 import pf.Sqlite
 import plan.MigrationPlan
 
-## Apply migrations to SQLite at startup, and answer `rook migrate`.
+## Apply migrations to SQLite at startup, and answer `roc run rook migrate`.
 Migrate :: [].{
 
 	Error : [Database(Sqlite.QueryError), HistoryMismatch, InvalidVersion]
 
-	## Opt in to `rook migrate` and `rook sql check`. Call before normal server
+	## Opt in to `roc run rook migrate` and `roc run rook sql check`. Call before normal server
 	## initialization.
 	inspect! : List(MigrationPlan.Migration) => Try({}, [Exit(I64), Fail(Str)])
 	inspect! = |migrations| {

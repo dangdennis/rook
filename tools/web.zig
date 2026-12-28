@@ -3,11 +3,11 @@
 //! platform prepared, the package for Linux x86-64 and macOS on Apple silicon,
 //! and the checks around them. Either system builds both.
 //!
-//! `rook-helper web-toolchain` installs the pinned Roc nightly and its source into
+//! `zig build repo -- web-toolchain` installs the pinned Roc nightly and its source into
 //! .tools/roc-nightly and the Rust toolchain of upstream/rust-toolchain.toml
-//! with rustup, then prints ROC= and ROC_SRC= for `rook-helper web-prepare`.
+//! with rustup, then prints ROC= and ROC_SRC= for `zig build repo -- web-prepare`.
 //!
-//! `rook-helper web-prepare [--replace] STAGE [--dbos] [--temporal]` adds a detached
+//! `zig build repo -- web-prepare [--replace] STAGE [--dbos] [--temporal]` adds a detached
 //! worktree of HEAD at STAGE, checks the vendored basic-webserver source,
 //! applies Rook's patches, files and edits (and the DBOS or Temporal overlays),
 //! regenerates the Rust glue with the nightly (ROC, and ROC_SRC or
@@ -15,15 +15,15 @@
 //! (offline when ROOK_OFFLINE is set). --replace first removes an earlier stage
 //! at STAGE, keeping its build caches so Cargo rebuilds only what changed.
 //!
-//! `rook-helper web-package STAGE OUTPUT` builds the stage's host for every shipped
+//! `zig build repo -- web-package STAGE OUTPUT` builds the stage's host for every shipped
 //! target (host.zig's `shipped`) and bundles them with the pinned Roc into OUTPUT, with the Cargo.lock, build.json provenance and SHA256SUMS
-//! the publish workflow checks. `rook-helper web-package-verify BUNDLE` builds and
+//! the publish workflow checks. `zig build repo -- web-package-verify BUNDLE` builds and
 //! runs platforms/web/package/consumer.roc against the bundled archive.
 //!
-//! `rook-helper dbos-workflows APP OUTPUT` compiles a Roc workflow app and the Roc
+//! `zig build repo -- dbos-workflows APP OUTPUT` compiles a Roc workflow app and the Roc
 //! allocator into the static archives the native DBOS worker links.
 //!
-//! `rook-helper pg-tls COMMAND...` runs COMMAND against a throwaway PostgreSQL cluster
+//! `zig build repo -- pg-tls COMMAND...` runs COMMAND against a throwaway PostgreSQL cluster
 //! serving TLS with a certificate from a fresh CA, with PGSSLROOTCERT set to
 //! that CA and PGSSLMODE=verify-full.
 const std = @import("std");
@@ -180,7 +180,7 @@ const temporal: Overlay = .{
 /// The Rust unit tests prepare runs: every variant's, then the Temporal ones.
 const rust_tests = [_][]const u8{ "webauthn::tests", "password::tests", "postgres::tests", "random::tests", "background::tests", "sqlite::tests::preserve_keeps_existing_journal_mode_on_every_connection", "server_transport::tests", "http_server::tests::only_parser_confirmed_empty_http1_bodies_skip_the_pump", "request_body::tests", "http::tests", "crash::tests", "sigpipe_tests", "inline::tests", "roc_executor::tests", "shutdown::tests" };
 
-/// `rook-helper web-toolchain`.
+/// `zig build repo -- web-toolchain`.
 pub fn toolchain(repo: Repo) void {
     const pinned = std.mem.trim(u8, repo.readFile(upstreamPath(repo, ".roc-version"), 1024) orelse fail("Missing platforms/web/upstream/.roc-version", .{}), " \n");
     if (!std.mem.eql(u8, pinned, nightly.tag))
@@ -242,9 +242,9 @@ pub fn toolchain(repo: Repo) void {
     repo.out(std.fmt.allocPrint(repo.arena, "ROC={s}\nROC_SRC={s}\n", .{ roc, source }) catch oom());
 }
 
-/// `rook-helper web-prepare [--replace] STAGE [--dbos] [--temporal]`.
+/// `zig build repo -- web-prepare [--replace] STAGE [--dbos] [--temporal]`.
 pub fn prepare(repo: Repo, args: []const []const u8) void {
-    const usage = "usage: rook-helper web-prepare [--replace] STAGE [--dbos] [--temporal]";
+    const usage = "usage: zig build repo -- web-prepare [--replace] STAGE [--dbos] [--temporal]";
     var stage_arg: ?[]const u8 = null;
     var with_dbos = false;
     var with_temporal = false;
@@ -267,7 +267,7 @@ pub fn prepare(repo: Repo, args: []const []const u8) void {
     if (repo.exists(stage) and !replace) fail("{s}\nstage must not exist", .{usage});
     const environ = repo.environ;
     if (environ.get("ROC_SRC") == null and environ.get("ROC_GLUE_SPEC") == null)
-        fail("{s}\nSet ROC_SRC or ROC_GLUE_SPEC for the pinned upstream nightly; set ROC to its executable (rook-helper web-toolchain prints both)", .{usage});
+        fail("{s}\nSet ROC_SRC or ROC_GLUE_SPEC for the pinned upstream nightly; set ROC to its executable (zig build repo -- web-toolchain prints both)", .{usage});
     const keep = if (repo.exists(stage)) setAside(repo, stage) else null;
 
     var add: std.ArrayList([]const u8) = .empty;
@@ -391,7 +391,7 @@ fn restore(repo: Repo, keep: []const u8, stage: []const u8) void {
     std.Io.Dir.cwd().deleteTree(repo.io, keep) catch {};
 }
 
-/// `rook-helper web-package STAGE OUTPUT`.
+/// `zig build repo -- web-package STAGE OUTPUT`.
 pub fn package(repo: Repo, stage_arg: []const u8, output_arg: []const u8) void {
     const stage = repo.absolute(stage_arg);
     const upstream = join(repo, stage, "platforms/web/upstream");
@@ -448,7 +448,7 @@ fn provenanceJson(arena: std.mem.Allocator, provenance: Provenance) []const u8 {
     return std.mem.concat(arena, u8, &.{ text, "\n" }) catch oom();
 }
 
-/// `rook-helper web-package-verify BUNDLE`: what an external app sees.
+/// `zig build repo -- web-package-verify BUNDLE`: what an external app sees.
 pub fn verifyPackage(repo: Repo, bundle_arg: []const u8) void {
     const bundle = repo.absolute(bundle_arg);
     const archive = onlyArchive(repo, bundle);
@@ -520,7 +520,7 @@ test "the final consumer must use the same allocator for allocation and release"
     try std.testing.expect(usesMimalloc(alloc ++ "free T 40 3\nmi_free T 40 3\n"));
 }
 
-/// `rook-helper dbos-workflows APP OUTPUT`: OUTPUT/librook_workflows.a, the Roc app
+/// `zig build repo -- dbos-workflows APP OUTPUT`: OUTPUT/librook_workflows.a, the Roc app
 /// built for this Linux system, and OUTPUT/librook_roc_runtime.a, the Roc
 /// allocator, for the native DBOS worker to link.
 pub fn workflows(repo: Repo, app_arg: []const u8, output_arg: []const u8) void {
@@ -553,7 +553,7 @@ pub fn workflows(repo: Repo, app_arg: []const u8, output_arg: []const u8) void {
     }
 }
 
-/// `rook-helper pg-tls COMMAND...`: COMMAND gets PGHOST=127.0.0.1, PGPORT, PGUSER=rook,
+/// `zig build repo -- pg-tls COMMAND...`: COMMAND gets PGHOST=127.0.0.1, PGPORT, PGUSER=rook,
 /// PGDATABASE=postgres, PGPASSWORD, PGSSLMODE=verify-full and PGSSLROOTCERT,
 /// with the PostgreSQL server tools first on PATH; it exits with COMMAND's status.
 pub fn pgTls(repo: Repo, command: []const []const u8) noreturn {

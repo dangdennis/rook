@@ -3,10 +3,11 @@
 set -eu
 dir=benchmarks/techempower
 if [ "$#" = 0 ]; then
-    tool=zig-out/bin/rook-helper
     mkdir -p .build
-    "$tool" build "$dir/main.roc" .build/tfb --opt=speed >&2
-    exec "$tool" pg sh "$dir/run.sh" --cluster
+    ./scripts/roc build "$dir/main.roc" --output=.build/tfb --opt=speed >&2
+    export ROOK_PORT
+    ROOK_PORT=$(zig build repo -- port)
+    exec zig build repo -- pg sh "$dir/run.sh" --cluster
 fi
 [ "$1" = --cluster ] && [ "$PGHOST" = 127.0.0.1 ] && [ "$PGUSER" = rook ] || exit 1
 "$PSQL" -Xq -v ON_ERROR_STOP=1 >&2 <<'SQL'
@@ -28,8 +29,6 @@ INSERT INTO fortune (id, message) VALUES
 (11, '<script>alert("This should not be displayed in a browser alert box.");</script>'),
 (12, 'フレームワークのベンチマーク');
 SQL
-export ROOK_PORT
-ROOK_PORT=$(zig-out/bin/rook-helper port)
 base=http://127.0.0.1:$ROOK_PORT
 .build/tfb > .build/tfb.log 2>&1 &
 server=$!

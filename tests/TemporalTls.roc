@@ -12,7 +12,7 @@ TemporalTls :: [].{
 	run! : Str => Try({}, Str)
 	run! = |worker| {
 		token = Str.from_utf8_lossy(Tool.random_hex!(1)?.to_utf8().sublist({ start: 0, len: 10 }))
-		if Env.var_str!("ROCKY_TEMPORAL_TLS") == Ok("local") {
+		if Env.var_str!("ROOK_TEMPORAL_TLS") == Ok("local") {
 			return Tool.scratch!(|files| local!(worker, files, "approval-${token}"))
 		}
 		network = "rook-tls-${token}"

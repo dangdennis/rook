@@ -30,26 +30,26 @@ usage =
 	\\       rook-tests manual MANUAL [OUTPUT_DIR]
 	\\       rook-tests starter HELLO
 	\\       rook-tests sqlite-counter COUNTER
-	\\       rook-tests assets ROCKY
+	\\       rook-tests assets HELPER
 	\\       rook-tests logs
-	\\       rook-tests consumers ROCKY
-	\\       rook-tests routes ROCKY
-	\\       rook-tests sql ROCKY
+	\\       rook-tests consumers HELPER
+	\\       rook-tests routes HELPER
+	\\       rook-tests sql HELPER
 	\\       rook-tests dbos WORKER DBOS_APP COUNTER
 	\\       rook-tests postgres COUNTER PROBE
-	\\       rook-tests postgres-package ROCKY
-	\\       rook-tests features ROCKY
+	\\       rook-tests postgres-package HELPER
+	\\       rook-tests features HELPER
 	\\       rook-tests orders-sqlite WORKER PROBE SERVICES
 	\\       rook-tests orders-ssr WORKER CLIENT_DIR
 	\\       rook-tests temporal EXAMPLE
 	\\       rook-tests temporal-tls WORKER
-	\\       rook-tests dbos-contract ROCKY
+	\\       rook-tests dbos-contract HELPER
 	\\       rook-tests jobs APP PROBE
 	\\
 	\\Run from examples/:
 	\\       rook-tests examples
-	\\       rook-tests gallery ROCKY
-	\\       rook-tests gallery-postgres ROCKY
+	\\       rook-tests gallery HELPER
+	\\       rook-tests gallery-postgres HELPER
 
 main! = |args| {
 	result = match args.map(OsStr.display) {
@@ -58,24 +58,24 @@ main! = |args| {
 		["manual", binary, output] => manual!(binary, Ok(output))
 		["starter", binary] => Verify.starter!(binary)
 		["sqlite-counter", binary] => Verify.sqlite_counter!(binary)
-		["assets", rocky] => Assets.run!(rocky)
+		["assets", helper] => Assets.run!(helper)
 		["logs"] => Logs.run!({})
-		["consumers", rocky] => Consumers.run!(rocky)
-		["routes", rocky] => Routes.run!(rocky)
-		["sql", rocky] => Sql.run!(rocky)
+		["consumers", helper] => Consumers.run!(helper)
+		["routes", helper] => Routes.run!(helper)
+		["sql", helper] => Sql.run!(helper)
 		["dbos", worker, probe, counter] => Dbos.run!(worker, probe, counter)
 		["postgres", counter, probe] => Postgres.run!(counter, probe)
-		["postgres-package", rocky] => PostgresPackage.run!(rocky)
-		["features", rocky] => Features.run!(rocky)
+		["postgres-package", helper] => PostgresPackage.run!(helper)
+		["features", helper] => Features.run!(helper)
 		["orders-sqlite", worker, probe, services] => Orders.sqlite!(worker, probe, services)
 		["orders-ssr", worker, client] => Orders.ssr!(worker, client)
 		["temporal", example] => Temporal.run!(example)
 		["temporal-tls", worker] => TemporalTls.run!(worker)
-		["dbos-contract", rocky] => DbosContract.run!(rocky)
+		["dbos-contract", helper] => DbosContract.run!(helper)
 		["jobs", binary, probe] => Jobs.run!(binary, probe)
 		["examples"] => Examples.run!({})
-		["gallery", rocky] => Gallery.run!(rocky)
-		["gallery-postgres", rocky] => Gallery.postgres!(rocky)
+		["gallery", helper] => Gallery.run!(helper)
+		["gallery-postgres", helper] => Gallery.postgres!(helper)
 		_ => Err(usage)
 	}
 	match result {

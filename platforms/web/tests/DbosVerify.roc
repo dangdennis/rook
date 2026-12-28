@@ -222,7 +222,7 @@ environment! = || {
 }
 
 pg_var! : Str => Try(Str, Str)
-pg_var! = |name| Env.var_str!(OsStr.from_str(name)).map_err(|_| "Set ${name}: run this under rocky pg-tls")
+pg_var! = |name| Env.var_str!(OsStr.from_str(name)).map_err(|_| "Set ${name}: run this under rook-helper pg-tls")
 
 encode : Str, Bool -> Str
 encode = |text, query| {

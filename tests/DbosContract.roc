@@ -5,22 +5,22 @@ import Tool
 
 DbosContract :: [].{
 	run! : Str => Try({}, Str)
-	run! = |rocky| {
+	run! = |helper| {
 		cwd = Env.cwd!() ? |_| "No working directory"
 		root = cwd.display()
 		manifest = "examples/dbos-sdk/workflows.toml"
-		Tool.call!(rocky, ["rook", "dbos-codegen", manifest, "--check"])?
+		Tool.call!(helper, ["rook", "dbos-codegen", manifest, "--check"])?
 		Check.say!("ok - the example's bindings are current")?
 		web = "${root}/platforms/web"
 		Tool.scratch!(
 			|dir| {
 				fixture = "${dir}/workflows.toml"
 				Tool.write!(fixture, Str.concat(Tool.read!(manifest)?, index_page))?
-				Tool.call!(rocky, ["rook", "dbos-codegen", fixture])?
-				Tool.call!(rocky, ["rook", "dbos-codegen", fixture, "--check"])?
+				Tool.call!(helper, ["rook", "dbos-codegen", fixture])?
+				Tool.call!(helper, ["rook", "dbos-codegen", fixture, "--check"])?
 				Check.say!("ok - a record input generates bindings that check as current")?
 				compiles!("the worker registry", "${dir}/worker", "${web}/dbos/linear", ["${root}/scripts/roc", "check"], registry)?
-				compiles!("the client", dir, "${web}/upstream/platform", [rocky, "roc", "check"], client)?
+				compiles!("the client", dir, "${web}/upstream/platform", [helper, "roc", "check"], client)?
 				sdk!("${dir}/jobs.rs", "${web}/upstream")?
 				Check.say!("Verified generated scalar and record bindings and rejected incompatible Roc and Rust handlers.")
 			},
@@ -134,6 +134,6 @@ relative = |from, target| {
 	Str.join_with(List.repeat("..", a.len() - shared).concat(b.drop_first(shared)), "/")
 }
 
-expect relative("/tmp/x", "/home/user/rocky/platforms/web/main.roc") == "../../home/user/rocky/platforms/web/main.roc"
+expect relative("/tmp/x", "/home/user/rook/platforms/web/main.roc") == "../../home/user/rook/platforms/web/main.roc"
 expect relative("/home/user/rook/platforms/web", "/home/user/rook/platforms/web/dbos/linear/main.roc") == "dbos/linear/main.roc"
 expect relative("/a/b", "/a/c/d") == "../c/d"

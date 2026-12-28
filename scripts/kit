@@ -13,7 +13,7 @@ for system in linux-x86_64 macos-arm64; do
 	# The commit's own time, so packing a commit twice gives the same bytes.
 	git archive --format=tar --mtime="$(git log -1 --format=%cI)" \
 		--prefix="rook-$version/bin/" --add-file="$output/$system/rook" \
-		--add-file="$output/$system/rocky" \
+		--add-file="$output/$system/rook-helper" \
 		--prefix="rook-$version/" HEAD \
 		.roc-version LICENSE README.md docs/releases.md docs/roc-bugs.md \
 		libraries toolchain.json tools/README.md tools/templates \

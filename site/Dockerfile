@@ -15,13 +15,13 @@ WORKDIR /src
 COPY build.zig build.zig.zon toolchain.json .roc-version ./
 COPY build/ build/
 COPY tools/ tools/
-RUN zig build rocky && cp zig-out/bin/rocky /usr/local/bin/rocky \
- && rocky setup
+RUN zig build rook-helper && cp zig-out/bin/rook-helper /usr/local/bin/rook-helper \
+ && rook-helper setup
 COPY libraries/ libraries/
 COPY platforms/web/dist/ platforms/web/dist/
 COPY platforms/web/package.json platforms/web/package.json
 COPY site/ site/
-RUN rocky build site/main.roc /out/site --opt=speed
+RUN rook-helper build site/main.roc /out/site --opt=speed
 
 FROM ${BASE}
 RUN apt-get update \

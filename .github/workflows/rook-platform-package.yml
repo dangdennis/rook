@@ -53,4 +53,4 @@ jobs:
       - name: Verify native password hashing and a TLS transaction from the bundle
         run: |
           zig build tools
-          zig-out/bin/rocky pg-tls zig-out/bin/rocky web-package-verify "$RUNNER_TEMP/bundle"
+          zig-out/bin/rook-helper pg-tls zig-out/bin/rook-helper web-package-verify "$RUNNER_TEMP/bundle"

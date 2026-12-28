@@ -1,24 +1,24 @@
-//! Rocky's tools, run by the steps in build.zig and usable directly from
-//! anywhere in the repository (`zig build tools` puts `rocky` in zig-out/bin).
+//! Rook's build tools, run by the steps in build.zig and usable directly from
+//! anywhere in the repository (`zig build tools` puts `rook-helper` in zig-out/bin).
 //!
-//!     rocky setup
+//!     rook-helper setup
 //!         Install the pinned compiler into .tools/,
 //!         then cache every Roc package the sources name (see tools/packages.zig).
-//!     rocky roc COMMAND SOURCE [OPTIONS...]
+//!     rook-helper roc COMMAND SOURCE [OPTIONS...]
 //!         Run the pinned compiler on SOURCE with its pinned packages.
-//!     rocky build SOURCE OUTPUT [OPTIONS...]
+//!     rook-helper build SOURCE OUTPUT [OPTIONS...]
 //!         `roc build` SOURCE into OUTPUT unless nothing it reads has changed.
-//!     rocky platform
+//!     rook-helper platform
 //!         Unpack the pinned Rook web platform and print its main.roc.
-//!     rocky pg COMMAND [ARGS...]
+//!     rook-helper pg COMMAND [ARGS...]
 //!         Run COMMAND against a throwaway PostgreSQL cluster.
-//!     rocky port
+//!     rook-helper port
 //!         Print a TCP port on 127.0.0.1 that nothing listens on.
-//!     rocky pg-tls COMMAND [ARGS...]
+//!     rook-helper pg-tls COMMAND [ARGS...]
 //!         Run COMMAND against a throwaway PostgreSQL cluster over verified TLS.
-//!     rocky web-toolchain | web-prepare | web-package | web-package-verify | web-outbound-cleanup | dbos-workflows
+//!     rook-helper web-toolchain | web-prepare | web-package | web-package-verify | web-outbound-cleanup | dbos-workflows
 //!         Build the native Rook web platform from source (see tools/web.zig).
-//!     rocky rook [-C DIR] COMMAND [ARGS...]
+//!     rook-helper rook [-C DIR] COMMAND [ARGS...]
 //!         The Rook command line, implemented in tools/cli/main.roc.
 const std = @import("std");
 const setup = @import("setup.zig");
@@ -33,26 +33,26 @@ const host = @import("host.zig");
 const outbound_cleanup = @import("outbound_cleanup.zig");
 
 const usage =
-    \\usage: rocky setup
-    \\       rocky roc version
-    \\       rocky roc COMMAND SOURCE [OPTIONS...]
-    \\       rocky build SOURCE OUTPUT [OPTIONS...]
-    \\       rocky platform
-    \\       rocky pg COMMAND [ARGS...]
-    \\       rocky port
-    \\       rocky pg-tls COMMAND [ARGS...]
-    \\       rocky web-toolchain
-    \\       rocky web-prepare [--replace] STAGE [--dbos] [--temporal]
-    \\       rocky web-package STAGE OUTPUT
-    \\       rocky web-package-verify BUNDLE
-    \\       rocky web-outbound-cleanup STAGE
-    \\       rocky dbos-workflows APP OUTPUT
-    \\       rocky lock-dir
-    \\       rocky bench|bench-pg MANUAL COUNTER
-    \\       rocky bench-build | bench-chapters BINARY
-    \\       rocky dbos-codegen|dbos-check MANIFEST
-    \\       rocky dbos-worker | dbos-test
-    \\       rocky rook [-C DIR] COMMAND [ARGS...]   (the same as rook; see `rook help all`)
+    \\usage: rook-helper setup
+    \\       rook-helper roc version
+    \\       rook-helper roc COMMAND SOURCE [OPTIONS...]
+    \\       rook-helper build SOURCE OUTPUT [OPTIONS...]
+    \\       rook-helper platform
+    \\       rook-helper pg COMMAND [ARGS...]
+    \\       rook-helper port
+    \\       rook-helper pg-tls COMMAND [ARGS...]
+    \\       rook-helper web-toolchain
+    \\       rook-helper web-prepare [--replace] STAGE [--dbos] [--temporal]
+    \\       rook-helper web-package STAGE OUTPUT
+    \\       rook-helper web-package-verify BUNDLE
+    \\       rook-helper web-outbound-cleanup STAGE
+    \\       rook-helper dbos-workflows APP OUTPUT
+    \\       rook-helper lock-dir
+    \\       rook-helper bench|bench-pg MANUAL COUNTER
+    \\       rook-helper bench-build | bench-chapters BINARY
+    \\       rook-helper dbos-codegen|dbos-check MANIFEST
+    \\       rook-helper dbos-worker | dbos-test
+    \\       rook-helper rook [-C DIR] COMMAND [ARGS...]   (the same as rook; see `rook help all`)
 ;
 
 pub fn main(init: std.process.Init) !void {
@@ -96,7 +96,7 @@ pub fn main(init: std.process.Init) !void {
     std.process.fatal("{s}", .{usage});
 }
 
-/// `rocky setup` and `rook setup`: install the compiler and the packages in the
+/// `rook-helper setup` and `rook setup`: install the compiler and the packages in the
 /// repository or release this program belongs to.
 fn runSetup(init: std.process.Init, repo: Repo) !void {
     std.process.setCurrentPath(init.io, repo.root) catch |err| std.process.fatal("Cannot enter {s}: {t}", .{ repo.root, err });
@@ -116,7 +116,7 @@ fn runRook(init: std.process.Init, invoked: []const u8, args: []const []const u8
         .exe = .{ .explicit = .{ .dir = std.Io.Dir.cwd(), .path = cli } },
         .argv = argv,
     });
-    Repo.fail("Cannot run {s}: {t}. Keep rook and rocky together.", .{ cli, err });
+    Repo.fail("Cannot run {s}: {t}. Keep rook and rook-helper together.", .{ cli, err });
 }
 
 /// Basic CLI has no flock. Signal readiness after locking, then hold the

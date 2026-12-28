@@ -30,10 +30,10 @@ To build the Rook manual and examples and run the route and generated-feature
 tests in parallel, use the following command with PostgreSQL tools on `PATH`.
 
 ```sh
-ROCKY_PARALLEL_BUILDS=1 zig build rook/build rook/test-routes rook/test-features -j4
+ROOK_PARALLEL_BUILDS=1 zig build rook/build rook/test-routes rook/test-features -j4
 ```
 
-Parallel steps show their output on failure. Omit `ROCKY_PARALLEL_BUILDS`
+Parallel steps show their output on failure. Omit `ROOK_PARALLEL_BUILDS`
 to stream their output as they run.
 
 | Command | Purpose |
@@ -45,7 +45,7 @@ to stream their output as they run.
 | `zig build test` | Run the libraries' inline Roc `expect` tests |
 | `zig build fmt` | Format Roc sources |
 | `zig build fmt-check` | Check formatting |
-| `zig build tools` | Install `rocky` and `rook` (pinned packages, cached builds, throwaway PostgreSQL) into `zig-out/bin/` |
+| `zig build tools` | Install `rook-helper` and `rook` (pinned packages, cached builds, throwaway PostgreSQL) into `zig-out/bin/` |
 | `zig build kit` | Pack the libraries and the `rook` command for each system into `zig-out/kit/`, as a release ships them |
 | `zig build packages` | Bundle each library that needs no platform into `zig-out/packages/`, to import by URL |
 | `zig build packages-test` | Test each of those from its archive, and run its example from `examples/packages` |

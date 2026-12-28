@@ -1,8 +1,6 @@
 # Language and package reference
 
-Baseline: Rocky's new compiler `0.1.0`, the latest tagged release (published
-2026-11-23; re-verified 2026-12-07 against upstream `main`). Check the target
-project's compiler before applying these examples to another version.
+These examples were checked against Roc 0.1.0. Check the target project's compiler before applying them to another version.
 
 ## Syntax that often gets mixed across generations
 

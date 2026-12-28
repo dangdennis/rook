@@ -4,14 +4,14 @@ const std = @import("std");
 const Build = std.Build;
 const Step = Build.Step;
 
-const Rocky = @This();
+const BuildGraph = @This();
 
 b: *Build,
-/// tools/rocky.zig, built for this machine.
+/// tools/rook-helper.zig, built for this machine.
 tool: *Step.Compile,
-/// The installed pair. Only callers of `rocky rook` need the Roc executable.
+/// The installed pair. Only callers of `rook-helper rook` need the Roc executable.
 tools: *Step,
-/// `rocky setup`: installs the pinned compiler and caches the Roc packages
+/// `rook-helper setup`: installs the pinned compiler and caches the Roc packages
 /// the sources name, each only when it is missing.
 setup: *Step.Run,
 is_mac: bool,
@@ -27,62 +27,62 @@ ci_skipped: std.ArrayList(u8) = .empty,
 apps: std.StringArrayHashMapUnmanaged(*Step) = .empty,
 
 /// A top-level step that runs `steps`.
-pub fn top(r: *Rocky, name: []const u8, description: []const u8, steps: []const *Step) void {
+pub fn top(r: *BuildGraph, name: []const u8, description: []const u8, steps: []const *Step) void {
     const step = r.b.step(name, description);
     for (steps) |dependency| step.dependOn(dependency);
 }
 
 /// A command run from the repository root.
-pub fn run(r: *Rocky, argv: []const []const u8) *Step.Run {
+pub fn run(r: *BuildGraph, argv: []const []const u8) *Step.Run {
     const command = r.b.addSystemCommand(argv);
     command.setCwd(r.b.path("."));
     return command;
 }
 
-pub fn exec(r: *Rocky, argv: []const []const u8) *Step {
+pub fn exec(r: *BuildGraph, argv: []const []const u8) *Step {
     return &r.run(argv).step;
 }
 
 /// `scripts/roc ARGS`, after setup.
-pub fn roc(r: *Rocky, args: []const []const u8) *Step {
+pub fn roc(r: *BuildGraph, args: []const []const u8) *Step {
     const command = r.run(&.{"./scripts/roc"});
     command.addArgs(args);
     command.step.dependOn(&r.setup.step);
     return &command.step;
 }
 
-pub fn toolRun(r: *Rocky, args: []const []const u8) *Step.Run {
+pub fn toolRun(r: *BuildGraph, args: []const []const u8) *Step.Run {
     const command = r.b.addRunArtifact(r.tool);
     command.setCwd(r.b.path("."));
     command.addArgs(args);
     return command;
 }
 
-pub fn mkdir(r: *Rocky, path: []const u8) *Step {
+pub fn mkdir(r: *BuildGraph, path: []const u8) *Step {
     return r.exec(&.{ "mkdir", "-p", path });
 }
 
 /// Run `steps` one after another; the result is the last of them.
-pub fn chain(r: *Rocky, steps: []const *Step) *Step {
+pub fn chain(r: *BuildGraph, steps: []const *Step) *Step {
     _ = r;
     for (steps[1..], steps[0 .. steps.len - 1]) |step, previous| step.dependOn(previous);
     return steps[steps.len - 1];
 }
 
-pub fn after(r: *Rocky, step: *Step, dependency: *Step) *Step {
+pub fn after(r: *BuildGraph, step: *Step, dependency: *Step) *Step {
     _ = r;
     step.dependOn(dependency);
     return step;
 }
 
 /// Pass the installed helper so it can find its sibling Roc executable.
-pub fn addToolArg(r: *Rocky, command: *Step.Run) void {
-    command.addFileArg2(.{ .relative = .{ .base = .install_bin, .sub_path = "rocky" } }, .{ .make_absolute = true });
+pub fn addToolArg(r: *BuildGraph, command: *Step.Run) void {
+    command.addFileArg2(.{ .relative = .{ .base = .install_bin, .sub_path = "rook-helper" } }, .{ .make_absolute = true });
     command.step.dependOn(r.tools);
 }
 
-/// `rocky ARGS` from the repository root, after setup.
-pub fn rocky(r: *Rocky, args: []const []const u8) *Step.Run {
+/// `rook-helper ARGS` from the repository root, after setup.
+pub fn runTool(r: *BuildGraph, args: []const []const u8) *Step.Run {
     if (args.len > 0 and std.mem.eql(u8, args[0], "rook")) {
         const cli = Step.Run.create(r.b, "rook");
         cli.setCwd(r.b.path("."));
@@ -97,12 +97,12 @@ pub fn rocky(r: *Rocky, args: []const []const u8) *Step.Run {
 }
 
 /// Zig serializes inherited terminal output. Keep diagnostics on failure.
-pub fn captured(r: *Rocky) *Step.Run {
+pub fn captured(r: *BuildGraph) *Step.Run {
     const cmd = r.run(&.{
-        "sh",        "-c",
+        "sh",       "-c",
         \\report=$("$@" 2>&1) || { status=$?; printf '%s\n' "$report" >&2; exit "$status"; }
         ,
-        "rocky-run",
+        "rook-run",
     });
     cmd.has_side_effects = true;
     cmd.expectExitCode(0);
@@ -111,15 +111,15 @@ pub fn captured(r: *Rocky) *Step.Run {
 
 /// Build the Roc app `source` into `output` (both from the repository root) with
 /// its pinned packages, unless nothing it reads has changed since the last build.
-pub fn buildApp(r: *Rocky, source: []const u8, output: []const u8, options: []const []const u8) *Step {
+pub fn buildApp(r: *BuildGraph, source: []const u8, output: []const u8, options: []const []const u8) *Step {
     if (r.apps.get(output)) |step| return step;
-    const command = if (r.b.graph.environ_map.get("ROCKY_PARALLEL_BUILDS") != null) parallel: {
+    const command = if (r.b.graph.environ_map.get("ROOK_PARALLEL_BUILDS") != null) parallel: {
         const run_app = r.captured();
         run_app.addArtifactArg(r.tool);
         run_app.addArgs(&.{ "build", source, output });
         run_app.step.dependOn(&r.setup.step);
         break :parallel run_app;
-    } else r.rocky(&.{ "build", source, output });
+    } else r.runTool(&.{ "build", source, output });
     command.addArgs(options);
     command.setName(r.b.fmt("build {s}", .{output}));
     r.apps.put(r.b.allocator, output, &command.step) catch @panic("OOM");
@@ -127,32 +127,32 @@ pub fn buildApp(r: *Rocky, source: []const u8, output: []const u8, options: []co
 }
 
 /// `argv` run from `dir`, a path from the repository root.
-pub fn runIn(r: *Rocky, dir: []const u8, argv: []const []const u8) *Step.Run {
+pub fn runIn(r: *BuildGraph, dir: []const u8, argv: []const []const u8) *Step.Run {
     const command = r.b.addSystemCommand(argv);
     command.setCwd(r.b.path(dir));
     return command;
 }
 
-/// `argv` run from `dir` against a throwaway PostgreSQL cluster (`rocky pg`).
-pub fn pg(r: *Rocky, dir: []const u8, argv: []const []const u8) *Step.Run {
-    const command = r.rocky(&.{"pg"});
+/// `argv` run from `dir` against a throwaway PostgreSQL cluster (`rook-helper pg`).
+pub fn pg(r: *BuildGraph, dir: []const u8, argv: []const []const u8) *Step.Run {
+    const command = r.runTool(&.{"pg"});
     command.setCwd(r.b.path(dir));
     command.addArgs(argv);
     return command;
 }
 
 /// Add `step` to what `zig build ci` runs.
-pub fn ci(r: *Rocky, step: *Step) void {
+pub fn ci(r: *BuildGraph, step: *Step) void {
     r.ci_steps.append(r.b.allocator, step) catch @panic("OOM");
 }
 
 /// Record that `zig build ci` leaves out `name` on this machine.
-pub fn ciSkip(r: *Rocky, name: []const u8, reason: []const u8) void {
+pub fn ciSkip(r: *BuildGraph, name: []const u8, reason: []const u8) void {
     r.ci_skipped.appendSlice(r.b.allocator, r.b.fmt("skipped {s}: {s}\n", .{ name, reason })) catch @panic("OOM");
 }
 
 /// Whether `program` is in a directory on PATH.
-pub fn onPath(r: *Rocky, program: []const u8) bool {
+pub fn onPath(r: *BuildGraph, program: []const u8) bool {
     var dirs = std.mem.tokenizeScalar(u8, r.b.graph.environ_map.get("PATH") orelse "", ':');
     while (dirs.next()) |dir| {
         r.b.root.root_dir.handle.access(r.b.graph.io, r.b.pathJoin(&.{ dir, program }), .{}) catch continue;
@@ -162,6 +162,6 @@ pub fn onPath(r: *Rocky, program: []const u8) bool {
 }
 
 /// A step that fails with `message`.
-pub fn unsupported(r: *Rocky, message: []const u8) *Step {
+pub fn unsupported(r: *BuildGraph, message: []const u8) *Step {
     return &r.b.addFail(message).step;
 }

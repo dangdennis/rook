@@ -17,7 +17,7 @@ Resolve all paths from its current checkout.
 - `platforms/web/` is Rook's native web platform (basic-webserver plus a
   PostgreSQL pool, Argon2id and SQLite journal preservation; Linux x86-64
   and macOS on Apple silicon).
-  Read `platforms/web/README.md`; `zig-out/bin/rocky platform` resolves its
+  Read `platforms/web/README.md`; `zig-out/bin/rook-helper platform` resolves its
   pinned package. `platforms/web/upstream/` is vendored upstream source and
   may name older releases; leave it as vendored.
 - `platforms/durable/` holds the DBOS and Temporal worker example
@@ -28,7 +28,7 @@ Resolve all paths from its current checkout.
 ## Commands
 
 Commands are `zig build` steps: root ones in `build.zig` (helpers in
-`build/Rocky.zig`), project ones in `build/rook.zig`, `build/rook_tests.zig`
+`build/BuildGraph.zig`), project ones in `build/rook.zig`, `build/rook_tests.zig`
 and `build/web.zig`, named `rook/...` and `web/...`. `zig build` alone lists
 them, from any directory in the repository. `mise.toml` pins every tool;
 `mise run setup` installs what the libraries need, `mise run check` runs the
@@ -36,14 +36,14 @@ quick checks, `mise run ci` everything a PR must pass to merge, and
 `mise run doctor` lists what is missing (see `CONTRIBUTING.md`). There is no
 Makefile. GitHub's workflows start only by hand.
 
-`zig build tools` installs the Zig helper `rocky` (`tools/rocky.zig`) in
-`zig-out/bin/` beside the Roc CLI from `tools/cli/`. `rocky rook` runs that
-CLI. `rocky roc COMMAND APP` runs the compiler
+`zig build tools` installs the Zig helper `rook-helper` (`tools/rook-helper.zig`) in
+`zig-out/bin/` beside the Roc CLI from `tools/cli/`. `rook-helper rook` runs that
+CLI. `rook-helper roc COMMAND APP` runs the compiler
 with the app's pinned packages (`--replace-dep` with SHA-256-checked
 archives and the native Rook web platform);
-`rocky build APP OUTPUT [OPTIONS]` builds only when the compiler, options,
-packages or sources changed; `rocky pg COMMAND` runs a command against a
-throwaway PostgreSQL (needs a non-root user); `rocky port` prints a free port.
+`rook-helper build APP OUTPUT [OPTIONS]` builds only when the compiler, options,
+packages or sources changed; `rook-helper pg COMMAND` runs a command against a
+throwaway PostgreSQL (needs a non-root user); `rook-helper port` prints a free port.
 Checks over real processes and HTTP are a Roc app built with basic-cli,
 `tests/`.
 
@@ -114,13 +114,13 @@ verified at this pin on Linux x86_64:
 ### Verifying Rook changes
 
 For core library changes, run the package check and expectations from the Rook
-root. The rocky tool also passes the app's pinned packages with `--replace-dep`
+root. The rook-helper tool also passes the app's pinned packages with `--replace-dep`
 (the native Rook web platform).
 
 ```sh
 zig build tools
-zig-out/bin/rocky roc check libraries/rook/main.roc
-zig-out/bin/rocky roc test libraries/rook/main.roc
+zig-out/bin/rook-helper roc check libraries/rook/main.roc
+zig-out/bin/rook-helper roc test libraries/rook/main.roc
 ```
 
 For routing, a useful build probe declares two GET captures with different

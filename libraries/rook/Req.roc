@@ -199,7 +199,6 @@ Req :: {
 
 	time : Req -> Try(Instant, [NoClock])
 	time = |req|
-		# Rebuilding the error avoids a Roc 0.1.0 layout mismatch.
 		match req.time {
 			Ok(received) => Ok(received)
 			Err(NoClock) => Err(NoClock)

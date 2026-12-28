@@ -1,8 +1,8 @@
 # What's Rook?
 
-Rook is a kit for building web apps in Roc. You can start with a route and a handler, try them in a test without opening a port, and put the same app behind an HTTP server when you're ready.
+Rook is a web framework for Roc. You can start with a route and a handler, try them in a test without opening a port, and put the same app behind an HTTP server when you're ready.
 
-[Run your first app](quickstart.md). It takes a few minutes, and there is nothing to install first. The source is [on GitHub](https://github.com/dangdennis/rook).
+[Install Rook with Roc and run your first app](quickstart.md). The source is [on GitHub](https://github.com/dangdennis/rook).
 
 ## A route is a value
 

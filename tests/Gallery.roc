@@ -7,36 +7,36 @@ import Value
 
 Gallery :: [].{
 	run! : Str => Try({}, Str)
-	run! = |rocky| {
-		tempo!(rocky)?
-		phrasebook!(rocky)?
+	run! = |helper| {
+		tempo!(helper)?
+		phrasebook!(helper)?
 		Tool.scratch!(
 			|dir| {
-				guestbook!(rocky, [("ROOK_BACKEND", "sqlite"), ("ROOK_DB", "${dir}/guestbook.sqlite")])?
-				toolcrib!(rocky, [("ROOK_BACKEND", "sqlite"), ("ROOK_DB", "${dir}/toolcrib.sqlite")])
+				guestbook!(helper, [("ROOK_BACKEND", "sqlite"), ("ROOK_DB", "${dir}/guestbook.sqlite")])?
+				toolcrib!(helper, [("ROOK_BACKEND", "sqlite"), ("ROOK_DB", "${dir}/toolcrib.sqlite")])
 			},
 		)?
 		Check.say!("Passed all four gallery applications.")
 	}
 
 	postgres! : Str => Try({}, Str)
-	postgres! = |rocky| {
-		toolcrib!(rocky, [("ROOK_BACKEND", "postgres")])?
+	postgres! = |helper| {
+		toolcrib!(helper, [("ROOK_BACKEND", "postgres")])?
 		Check.say!("Passed the Tool Crib HTTP and restart scenarios on PostgreSQL.")
 	}
 }
 
-app! = |rocky, name, expected| {
+app! = |helper, name, expected| {
 	binary = ".build/app-${name}"
 	catalog = Catalog.inspect!(binary, [("ROOK_BACKEND", "invalid"), ("ROOK_PRINCIPALS", "invalid")])?
-	found = Catalog.endpoints(Catalog.spec!(rocky, name, catalog.actions)?)
+	found = Catalog.endpoints(Catalog.spec!(helper, name, catalog.actions)?)
 	same = found.len() == expected.len() and found.all(|endpoint| expected.contains(endpoint)) and expected.all(|endpoint| found.contains(endpoint))
 	Check.that!("${name} declares ${Str.inspect(expected)}", same, Str.inspect(found))?
 	Ok(binary)
 }
 
-tempo! = |rocky| {
-	binary = app!(rocky, "tempo", [("GET", "/")])?
+tempo! = |helper| {
+	binary = app!(helper, "tempo", [("GET", "/")])?
 	Server.with!(
 		binary,
 		[("ROOK_BACKEND", "invalid")],
@@ -56,8 +56,8 @@ tempo! = |rocky| {
 	)
 }
 
-phrasebook! = |rocky| {
-	binary = app!(rocky, "phrasebook", [("GET", "/"), ("GET", "/chapters/{slug}")])?
+phrasebook! = |helper| {
+	binary = app!(helper, "phrasebook", [("GET", "/"), ("GET", "/chapters/{slug}")])?
 	Server.with!(
 		binary,
 		[("ROOK_BACKEND", "invalid")],
@@ -75,8 +75,8 @@ phrasebook! = |rocky| {
 	)
 }
 
-guestbook! = |rocky, sqlite| {
-	binary = app!(rocky, "guestbook", [("GET", "/"), ("POST", "/messages")])?
+guestbook! = |helper, sqlite| {
+	binary = app!(helper, "guestbook", [("GET", "/"), ("POST", "/messages")])?
 	Server.with!(
 		binary,
 		sqlite,
@@ -110,8 +110,8 @@ guestbook! = |rocky, sqlite| {
 	)
 }
 
-toolcrib! = |rocky, env| {
-	binary = app!(rocky, "toolcrib", [("GET", "/"), ("GET", "/tools/{id}"), ("GET", "/tools/{left}/compare/{right}"), ("GET", "/me/loans"), ("POST", "/me/loans/{tool}"), ("DELETE", "/me/loans/{tool}")])?
+toolcrib! = |helper, env| {
+	binary = app!(helper, "toolcrib", [("GET", "/"), ("GET", "/tools/{id}"), ("GET", "/tools/{left}/compare/{right}"), ("GET", "/me/loans"), ("POST", "/me/loans/{tool}"), ("DELETE", "/me/loans/{tool}")])?
 	loan = "/me/loans/cordless-drill"
 	tool = "/tools/cordless-drill"
 	Server.with!(

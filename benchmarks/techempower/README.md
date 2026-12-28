@@ -15,13 +15,13 @@ POSIX utilities on PATH. Run one instance at a time on an idle machine.
 
 ```sh
 zig build tools
-zig-out/bin/rocky setup
-zig-out/bin/rocky roc test benchmarks/techempower/main.roc
+zig-out/bin/rook-helper setup
+zig-out/bin/rook-helper roc test benchmarks/techempower/main.roc
 sh benchmarks/techempower/run.sh > results.csv
 jq -Rrs -f benchmarks/techempower/summary.jq results.csv
 ```
 
-The runner builds with speed optimizations and uses `rocky pg` to create and
+The runner builds with speed optimizations and uses `rook-helper pg` to create and
 remove an isolated cluster. It seeds 10,000 rows, starts the server on an
 ephemeral port and checks content types, Server and Date, exact greeting
 payloads, each database value against its seeded ID and query count bounds before timing. A failed check

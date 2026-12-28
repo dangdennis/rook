@@ -3,7 +3,7 @@
 ## Set up and check
 
 ```sh
-mise trust && mise run setup   # Zig, the Roc compiler, every Roc package, rocky and rook
+mise trust && mise run setup   # Zig, the Roc compiler, every Roc package, rook-helper and rook
 mise run check                 # the quick checks, while you work
 mise run ci                    # every check this machine supports: the proof to merge on
 mise run doctor                # what is missing or the wrong version, and the fix

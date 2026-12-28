@@ -1,4 +1,4 @@
-//! `rocky pg COMMAND [ARGS...]`: run COMMAND against a throwaway PostgreSQL
+//! `rook-helper pg COMMAND [ARGS...]`: run COMMAND against a throwaway PostgreSQL
 //! cluster on 127.0.0.1 with password authentication, then remove the cluster.
 //! COMMAND gets PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD, PGSSLMODE, PSQL
 //! and DBOS_SYSTEM_DATABASE_URL, and no other PG* variables.

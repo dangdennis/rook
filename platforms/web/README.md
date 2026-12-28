@@ -21,12 +21,12 @@ needs no extra shared library. On macOS the host uses the system allocator.
 
 ## Use the package
 
-From the Rook checkout, run `zig build setup tools`, then `zig-out/bin/rocky platform`. It verifies the SHA-256 digest of the archive in `platforms/web/dist`, which holds the hosts for Linux x86-64 and macOS on Apple silicon, and prints the local platform path. The build steps unpack it on their own. A checkout without the archive downloads the same bytes from the release. The deployed binary contains the linked host.
+From the Rook checkout, run `zig build setup tools`, then `zig-out/bin/rook-helper platform`. It verifies the SHA-256 digest of the archive in `platforms/web/dist`, which holds the hosts for Linux x86-64 and macOS on Apple silicon, and prints the local platform path. The build steps unpack it on their own. A checkout without the archive downloads the same bytes from the release. The deployed binary contains the linked host.
 
-An app outside the checkout declares the platform release URL pinned in `platforms/web/package.json`. Rook's packages declare the same one, so plain `roc build` compiles the app. Behind a proxy, which the Roc compiler can't download through, use the `rocky` tool from the checkout:
+An app outside the checkout declares the platform release URL pinned in `platforms/web/package.json`. Rook's packages declare the same one, so plain `roc build` compiles the app. Behind a proxy, which the Roc compiler can't download through, use the `rook-helper` tool from the checkout:
 
 ```sh
-cd /path/to/rook && zig-out/bin/rocky roc build /path/to/app/main.roc --output=/tmp/app
+cd /path/to/rook && zig-out/bin/rook-helper roc build /path/to/app/main.roc --output=/tmp/app
 ```
 
 Use the source build with `--dbos` for Rust DBOS SDK effects or `--temporal` for native Temporal worker RPCs.
@@ -50,17 +50,17 @@ zig build web/native             # every check above but the benchmarks, one aft
 
 Each variant is staged as a separate detached worktree of HEAD under `.cache/web/`: `stage` (the base platform), `stage-dbos`, `stage-temporal` and `stage-package` (standalone packaging). Full CI packages the tested base host and shares the base stage’s CLI test driver with DBOS and Temporal. Commit what Rook's steps should see; the platform sources in this directory are copied from the working tree. The stage verifies the pinned upstream source, applies Rook's patches, files and edits, regenerates the Rust glue with the nightly, builds the host and runs its Rust tests. Rook's steps then run inside the stage with `zig build` and compile applications with Roc 0.1.0 against the prepared host. A rerun replaces the stage but keeps its Cargo build, so only what changed recompiles.
 
-To stage elsewhere, use the `rocky` tool directly:
+To stage elsewhere, use the `rook-helper` tool directly:
 
 ```sh
 zig build tools
-eval "$(zig-out/bin/rocky web-toolchain | sed 's/^/export /')"
-zig-out/bin/rocky web-prepare ../rocky-native-pg      # add --dbos or --temporal for the variants
-cd ../rocky-native-pg
+eval "$(zig-out/bin/rook-helper web-toolchain | sed 's/^/export /')"
+zig-out/bin/rook-helper web-prepare ../rook-native-pg      # add --dbos or --temporal for the variants
+cd ../rook-native-pg
 zig build rook/test && zig build rook/test-postgres && zig build rook/test-dbos
 ```
 
-Pass `--dbos` for the additional DBOS SDK effects. The SQL-based DBOS client uses the PostgreSQL pool in the base native build. `rocky web-package STAGE OUTPUT` bundles a base stage. It builds the host for Linux x86-64 (`x64musl`) and for macOS on Apple silicon (`arm64mac`) from either system, with `zig cc` as the C cross compiler, so one machine makes the whole package. `rocky pg-tls COMMAND` runs a command against a throwaway PostgreSQL over TLS, with `PGSSLMODE=verify-full` and a fresh CA in `PGSSLROOTCERT`, so `rocky pg-tls zig-out/bin/rocky web-package-verify OUTPUT` checks a bundle as an external app sees it.
+Pass `--dbos` for the additional DBOS SDK effects. The SQL-based DBOS client uses the PostgreSQL pool in the base native build. `rook-helper web-package STAGE OUTPUT` bundles a base stage. It builds the host for Linux x86-64 (`x64musl`) and for macOS on Apple silicon (`arm64mac`) from either system, with `zig cc` as the C cross compiler, so one machine makes the whole package. `rook-helper pg-tls COMMAND` runs a command against a throwaway PostgreSQL over TLS, with `PGSSLMODE=verify-full` and a fresh CA in `PGSSLROOTCERT`, so `rook-helper pg-tls zig-out/bin/rook-helper web-package-verify OUTPUT` checks a bundle as an external app sees it.
 
 The GitHub workflows run the same steps: the native postgres, dbos and temporal jobs of `rook-native-postgres.yml` are `web/native-postgres` (plus `web/native-bench`), `web/native-dbos` and `web/native-temporal`; the package and consumer jobs of `rook-platform-package.yml` are `web/package` and `web/package-verify`. The package is built once, on Linux, and the consumer job runs an app from it on Linux and on macOS.
 
@@ -141,7 +141,7 @@ Each session belongs to the handler thread that borrows it: that thread reads an
 closes its response. After `zig build web/prepare`, run that check alone with:
 
 ```sh
-zig-out/bin/rocky web-outbound-cleanup .cache/web/stage
+zig-out/bin/rook-helper web-outbound-cleanup .cache/web/stage
 ```
 
 If you override `ROC` when building the staged host, set the same value here.

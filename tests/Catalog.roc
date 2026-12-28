@@ -31,14 +31,14 @@ Catalog :: [].{
 	}
 
 	openapi! : Str, Str, List(Action) => Try(Try(Str, Str), Str)
-	openapi! = |rocky, title, actions| {
-		result = Tool.run!(rocky, ["rook", "openapi", "--stdin", title], Json.to_str(actions))?
+	openapi! = |helper, title, actions| {
+		result = Tool.run!(helper, ["rook", "openapi", "--stdin", title], Json.to_str(actions))?
 		Ok(if (result.ok) Ok(result.stdout) else Err(result.stderr))
 	}
 
 	spec! : Str, Str, List(Action) => Try(Value, Str)
-	spec! = |rocky, title, actions| {
-		match openapi!(rocky, title, actions)? {
+	spec! = |helper, title, actions| {
+		match openapi!(helper, title, actions)? {
 			Ok(text) => Value.parse(text).map_err(|err| "Not an OpenAPI document (${err}): ${text}")
 			Err(message) => Err("rook openapi rejected the catalog: ${message}")
 		}

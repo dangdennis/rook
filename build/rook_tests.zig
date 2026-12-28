@@ -1,6 +1,6 @@
 const std = @import("std");
 const Step = std.Build.Step;
-const Rocky = @import("Rocky.zig");
+const BuildGraph = @import("BuildGraph.zig");
 
 const Rook = @import("rook.zig");
 
@@ -18,14 +18,14 @@ const Tests = struct {
         const s = t.steps;
         const r = s.r;
 
-        const docs = r.rocky(&.{ "rook", "docs", "check" });
+        const docs = r.runTool(&.{ "rook", "docs", "check" });
         t.top("rook/test-docs", "Check the marked Roc examples of the manual and the Rook libraries' doc comments", &docs.step, true);
 
         const storage = r.pg(".", &.{".build/storage-tests"});
         storage.step.dependOn(s.app("storage-tests", "tests/storage/main.roc"));
         t.top("rook/test-storage", "Test SQL transaction boundaries, then account session isolation and sign-in limits on SQLite and a throwaway PostgreSQL", t.native(&storage.step), true);
 
-        const core = r.rocky(&.{ "roc", "test", "libraries/rook/main.roc", "--no-cache" });
+        const core = r.runTool(&.{ "roc", "test", "libraries/rook/main.roc", "--no-cache" });
         const rook_test = t.native(t.suite(&.{ "test", ".build/manual", ".build/minimal", ".build/counter" }, false, &.{
             s.app("manual", "docs/main.roc"),
             s.app("minimal", "examples/minimal/main.roc"),
@@ -90,7 +90,7 @@ const Tests = struct {
         r.top("rook/jobs", "CI's jobs job: rook-jobs, the durable orders with React SSR, and the generated features", &.{ jobs, orders_sqlite, ssr, features });
 
         const temporal = t.staged("TemporalRpc.roc", "--temporal", &.{
-            &r.rocky(&.{ "roc", "test", "libraries/rook-temporal/main.roc" }).step,
+            &r.runTool(&.{ "roc", "test", "libraries/rook-temporal/main.roc" }).step,
             t.suite(&.{ "temporal", ".build/temporal" }, false, &.{s.app("temporal", "examples/temporal/main.roc")}),
         });
         t.top("rook/test-temporal", "Test Rook's Temporal library, then the Temporal example against a local dev server (needs the Temporal CLI)", temporal, false);
@@ -99,14 +99,14 @@ const Tests = struct {
         });
         t.top("rook/test-temporal-tls", "Test the Temporal worker against a TLS frontend in Docker: an untrusted CA and a wrong hostname refused, an approval completed", temporal_tls, false);
         const dbos_contract = t.staged("Dbos.roc", "--dbos", &.{t.suite(&.{"dbos-contract"}, true, &.{})});
-        t.top("rook/test-dbos-contract", "Check `rocky rook dbos-codegen` bindings with Roc and the DBOS Rust SDK, including rejected handlers", dbos_contract, false);
+        t.top("rook/test-dbos-contract", "Check `rook-helper rook dbos-codegen` bindings with Roc and the DBOS Rust SDK, including rejected handlers", dbos_contract, false);
     }
 
     fn staged(t: *Tests, file: []const u8, flag: []const u8, steps: []const *Step) *Step {
         const r = t.steps.r;
         if (Rook.exists(r, r.b.fmt("platforms/web/upstream/platform/{s}", .{file}))) return r.chain(steps);
         const space: []const u8 = if (flag.len > 0) " " else "";
-        return &r.b.addFail(r.b.fmt("This suite runs in a stage prepared with `rocky web-prepare STAGE{s}{s}` (see build/web.zig).", .{ space, flag })).step;
+        return &r.b.addFail(r.b.fmt("This suite runs in a stage prepared with `rook-helper web-prepare STAGE{s}{s}` (see build/web.zig).", .{ space, flag })).step;
     }
 
     fn top(t: *Tests, name: []const u8, description: []const u8, step: *Step, ci: bool) void {
@@ -134,7 +134,7 @@ const Tests = struct {
         const r = t.steps.r;
         const driver = t.harness orelse ".build/rook-tests";
         const independent = std.mem.eql(u8, args[0], "routes") or std.mem.eql(u8, args[0], "sql") or std.mem.eql(u8, args[0], "features");
-        const run = if (independent and r.b.graph.environ_map.get("ROCKY_PARALLEL_BUILDS") != null) parallel: {
+        const run = if (independent and r.b.graph.environ_map.get("ROOK_PARALLEL_BUILDS") != null) parallel: {
             const cmd = r.captured();
             cmd.setCwd(r.b.path("."));
             if (postgres) {

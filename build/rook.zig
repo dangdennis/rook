@@ -1,8 +1,8 @@
 const std = @import("std");
 const Step = std.Build.Step;
-const Rocky = @import("Rocky.zig");
+const BuildGraph = @import("BuildGraph.zig");
 
-pub fn add(r: *Rocky) void {
+pub fn add(r: *BuildGraph) void {
     var s: Steps = .{ .r = r };
     @import("rook_tests.zig").add(&s);
     s.addAll();
@@ -12,7 +12,7 @@ pub fn add(r: *Rocky) void {
 pub const no_host = "needs the native Rook web platform: Linux x86-64, macOS on Apple silicon, or a host built with platforms/web's prepare step.";
 
 pub const Steps = struct {
-    r: *Rocky,
+    r: *BuildGraph,
 
     fn addAll(s: *Steps) void {
         const r = s.r;
@@ -86,7 +86,7 @@ pub const Steps = struct {
     }
 
     fn tool(s: *Steps, args: []const []const u8) *Step.Run {
-        const command = s.r.rocky(args);
+        const command = s.r.runTool(args);
         command.setCwd(s.r.b.path("."));
         return command;
     }
@@ -133,7 +133,7 @@ const apps = [_]struct { []const u8, []const u8 }{
     .{ "dbos", "examples/dbos/main.roc" },
 };
 
-pub fn exists(r: *Rocky, path: []const u8) bool {
+pub fn exists(r: *BuildGraph, path: []const u8) bool {
     r.b.root.root_dir.handle.access(r.b.graph.io, path, .{}) catch return false;
     return true;
 }

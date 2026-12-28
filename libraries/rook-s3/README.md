@@ -49,7 +49,7 @@ A `Bucket.Error` uses the tags of Rook's other HTTP clients: `Transport` for a c
 
 `condition!` reads the object's state with a HEAD and gives `Keep(size)` for an object with bytes, or `Write(condition)`. The `Condition` is opaque: only `condition!` makes one, and `restore!` sends it with its PUT (`If-None-Match: *` for a missing object, or `If-Match` with the ETag of an empty one). Thus the store refuses the write if a good object appeared after the check, and a caller cannot write without the check. `copy!` takes the same `Condition` and copies another object of the bucket on the store's side (`x-amz-copy-source`), so the bytes never pass through the program; it succeeds when the target then answers a HEAD with the source's length and ETag. Check that a store honours `If-None-Match` on a copy before relying on it.
 
-A call's headers are `S3.Header` values: `ContentType(media_type)`, `IfMatch(etag)`, `IfNoneMatch(etag)`, `Range(bytes)` and `CopySource(key)`, which names an object of the same bucket, so a copy from another bucket cannot be written. The signature covers each of them, `host`, the payload hash and the date. A `ContentType` is a `MediaType`, which has no parameters such as `; charset=utf-8`. Mangaka's tests, in the rocky repository, check the requests against an independent signer from both platforms.
+A call's headers are `S3.Header` values: `ContentType(media_type)`, `IfMatch(etag)`, `IfNoneMatch(etag)`, `Range(bytes)` and `CopySource(key)`, which names an object of the same bucket, so a copy from another bucket cannot be written. The signature covers each of them, `host`, the payload hash and the date. A `ContentType` is a `MediaType`, which has no parameters such as `; charset=utf-8`.
 
 ## Signed URLs for browsers
 

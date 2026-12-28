@@ -3,7 +3,7 @@
 //! and the suites run from examples/.
 const std = @import("std");
 const Step = std.Build.Step;
-const Rocky = @import("Rocky.zig");
+const BuildGraph = @import("BuildGraph.zig");
 const no_host = @import("rook.zig").no_host;
 
 const dir = "examples";
@@ -23,7 +23,7 @@ pub const check_roots = [_][]const u8{
 };
 
 const Steps = struct {
-    r: *Rocky,
+    r: *BuildGraph,
 
     /// Build examples/SOURCE into examples/.build/NAME.
     fn app(s: *Steps, name: []const u8, source: []const u8) *Step {
@@ -31,7 +31,7 @@ const Steps = struct {
         return s.r.buildApp(b.fmt("{s}/{s}", .{ dir, source }), b.fmt("{s}/.build/{s}", .{ dir, name }), &.{"--opt=speed"});
     }
 
-    /// A rook-tests suite, given the rocky tool when `tool`; `needs` run first.
+    /// A rook-tests suite, given the rook-helper tool when `tool`; `needs` run first.
     fn suite(s: *Steps, name: []const u8, postgres: bool, tool: bool, needs: []const *Step) *Step {
         const driver = "../.build/rook-tests";
         const command = if (postgres) s.r.pg(dir, &.{driver}) else s.r.runIn(dir, &.{driver});
@@ -61,18 +61,18 @@ const Steps = struct {
     }
 };
 
-pub fn add(r: *Rocky, native: bool) void {
+pub fn add(r: *BuildGraph, native: bool) void {
     const b = r.b;
     var s: Steps = .{ .r = r };
 
     const check = b.step("examples/check", "Type-check every example app and its tests");
-    for (check_roots) |source| check.dependOn(&r.rocky(&.{ "roc", "check", b.fmt("{s}/{s}", .{ dir, source }) }).step);
+    for (check_roots) |source| check.dependOn(&r.runTool(&.{ "roc", "check", b.fmt("{s}/{s}", .{ dir, source }) }).step);
     r.ci(check);
 
     var gallery_needs: [2 * gallery.len]*Step = undefined;
     for (gallery, 0..) |name, i| {
         gallery_needs[2 * i] = s.app(b.fmt("app-{s}", .{name}), b.fmt("apps/{s}/main.roc", .{name}));
-        gallery_needs[2 * i + 1] = &r.rocky(&.{ "rook", "-C", b.fmt("{s}/apps/{s}", .{ dir, name }), "test" }).step;
+        gallery_needs[2 * i + 1] = &r.runTool(&.{ "rook", "-C", b.fmt("{s}/apps/{s}", .{ dir, name }), "test" }).step;
     }
     const gallery_step = if (native) s.suite("gallery", false, true, &gallery_needs) else &b.addFail(no_host).step;
     r.top("examples/gallery", "Test the four gallery apps: expectations, routes, HTTP and restarts on SQLite", &.{gallery_step});

@@ -24,7 +24,7 @@ pub fn cache(repo: Repo) []const u8 {
     return repo.path(&.{ ".cache", "roc", "packages" });
 }
 
-/// `rocky setup`'s last part: fetch what is missing, print what was fetched.
+/// `rook-helper setup`'s last part: fetch what is missing, print what was fetched.
 pub fn fetchAll(repo: Repo) void {
     const root = cache(repo);
     std.Io.Dir.cwd().createDirPath(repo.io, root) catch |err| fail("Cannot create {s}: {t}", .{ root, err });

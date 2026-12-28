@@ -68,8 +68,7 @@ supplies capabilities and resource/lifecycle management.
 - Catch/translate native failures at the boundary; define threading,
   cancellation, and cleanup before introducing asynchronous callbacks.
 
-The verified Rocky scalar ABI is documented by its common runtime and native
-hosts. It is a starting point, not a replacement for glue for larger types.
+Check the scalar ABI against the pinned runtime and native host. Generate glue for larger types.
 
 ## Build and runtime evidence
 

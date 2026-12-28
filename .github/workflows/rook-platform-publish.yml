@@ -48,7 +48,7 @@ jobs:
         run: |
           roc=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/.roc-version?ref=$SOURCE_SHA")
           jq -e --arg sha "$SOURCE_SHA" --arg run "$RUN_ID" --arg roc "$roc" '
-            .rocky_commit == $sha and .github_run_id == $run and .targets == ["x64musl", "arm64mac"] and .roc == $roc' build.json
+            .rook_commit == $sha and .github_run_id == $run and .targets == ["x64musl", "arm64mac"] and .roc == $roc' build.json
           bundles=(*.tar.zst)
           [[ ${#bundles[@]} == 1 && ${bundles[0]} =~ ^[1-9A-HJ-NP-Za-km-z]+\.tar\.zst$ ]]
           sha256sum "${bundles[0]}" | diff - SHA256SUMS

@@ -23,7 +23,7 @@
 /.zig-cache/
 /zig-pkg/
 
-# Temporary directories the rocky tool creates and removes
+# Temporary directories the rook-helper tool creates and removes
 .scratch-*/
 .rook/
 

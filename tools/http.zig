@@ -159,7 +159,7 @@ pub const Server = struct {
         var random: [8]u8 = undefined;
         io.random(&random);
         const tmp = repo.environ.get("TMPDIR") orelse "/tmp";
-        const log = std.fmt.allocPrint(repo.arena, "{s}/rocky-server-{x}.log", .{ tmp, &random }) catch oom();
+        const log = std.fmt.allocPrint(repo.arena, "{s}/rook-server-{x}.log", .{ tmp, &random }) catch oom();
         const file = std.Io.Dir.cwd().createFile(io, log, .{}) catch |err| fail("Cannot create {s}: {t}", .{ log, err });
         defer file.close(io);
         const started = Io.Timestamp.now(io, .awake);

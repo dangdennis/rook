@@ -1,6 +1,11 @@
 #!/bin/sh
 # Make the installable source bundle. No native build or release server needed.
 set -eu
+# Resolve relative compiler paths before changing to the checkout or staging dir.
+case "${ROC:-}" in
+    /*) ;;
+    */*) ROC="$PWD/$ROC" ;;
+esac
 cd "$(dirname "$0")/.."
 install=no
 if [ "${1:-}" = --install ]; then install=yes; shift; fi
@@ -43,5 +48,5 @@ printf '%s\n' "$archive" >"$out/bundle"
 
 if [ "$install" = yes ]; then
     cd "$root"
-    "$roc" run tools/install/main.roc "$out/$archive"
+    "$roc" run tools/install/main.roc "$out/$archive" "$roc"
 fi

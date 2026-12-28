@@ -1,10 +1,40 @@
 name: Release Rook
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Verify a public prerelease, publish the libraries and promote Rook
+        type: boolean
+        default: false
 permissions:
   contents: read
+concurrency:
+  group: rook-release
+  cancel-in-progress: false
 jobs:
-  kit:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      url: ${{ steps.release.outputs.url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: .github/scripts/install-roc
+      - run: scripts/kit kit
+      - id: release
+        run: .github/scripts/release prepare
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kit
+          path: kit
+          if-no-files-found: error
+
+  source:
+    needs: bundle
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
@@ -13,11 +43,128 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: kit
+          path: kit
+      - run: cd kit && shasum -a 256 -c SHA256SUMS
       - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
         with:
           version: 0.17.0
-      - run: zig build kit-test
-  packages:
-    uses: ./.github/workflows/rook-packages.yml
-    with:
-      publish: false
+      - run: zig build packages-test
+      - run: scripts/test-kit kit
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: runner.os == 'Linux'
+        with:
+          name: packages
+          path: |
+            zig-out/packages/order
+            zig-out/packages/*/*.tar.zst
+            zig-out/packages/*/notes.md
+          if-no-files-found: error
+      - if: ${{ !inputs.publish }}
+        run: echo 'Test only. Public installation and publication are disabled.' >> "$GITHUB_STEP_SUMMARY"
+
+  candidate:
+    needs: source
+    if: inputs.publish && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: kit
+          path: kit
+      - run: cd kit && shasum -a 256 -c SHA256SUMS
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: packages
+          path: packages
+      - run: .github/scripts/release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  install:
+    needs: [bundle, candidate]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: kit
+          path: kit
+      - run: cd kit && shasum -a 256 -c SHA256SUMS
+      - run: .github/scripts/install-roc
+      - name: Install and run a project from the public GitHub URL
+        env:
+          URL: ${{ needs.bundle.outputs.url }}
+        run: scripts/test-kit kit "$URL"
+      - name: Check shorthand ownership
+        if: runner.os == 'Linux'
+        env:
+          URL: ${{ needs.bundle.outputs.url }}
+        run: |
+          export HOME="$RUNNER_TEMP/home" XDG_DATA_HOME="$RUNNER_TEMP/data" XDG_CACHE_HOME="$RUNNER_TEMP/cache"
+          mkdir -p "$HOME"
+          cd "$HOME"
+          roc install rook_verify "$URL"
+          if roc install rook_verify "${URL%/*}/other/${URL##*/}" >conflict.log 2>&1; then exit 1; fi
+          grep -q 'shorthand conflict' conflict.log
+          roc run rook_verify help
+
+  promote:
+    needs: install
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: kit
+          path: kit
+      - run: cd kit && shasum -a 256 -c SHA256SUMS
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: packages
+          path: packages
+      - run: .github/scripts/release promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  smoke:
+    needs: [bundle, promote]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: .github/scripts/install-roc
+      - name: Verify the stable download
+        env:
+          URL: ${{ needs.bundle.outputs.url }}
+        run: |
+          export HOME="$RUNNER_TEMP/home" XDG_DATA_HOME="$RUNNER_TEMP/data" XDG_CACHE_HOME="$RUNNER_TEMP/cache"
+          mkdir -p "$HOME"
+          cd "$HOME"
+          roc install rook "$URL"
+          roc run rook help
+          roc run rook new shop
+          cd shop
+          roc check

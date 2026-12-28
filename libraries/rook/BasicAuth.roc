@@ -36,7 +36,7 @@ base64_decode = |text| {
 		if text.contains("=") {
 			""
 		} else {
-			match text.to_utf8().len() % 4 {
+			match text.count_utf8_bytes() % 4 {
 				2 => "=="
 				3 => "="
 				_ => ""

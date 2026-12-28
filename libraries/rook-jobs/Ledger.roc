@@ -12,6 +12,9 @@ Ledger :: [].{
 	## Each name is 1 to 256 bytes.
 	Key : { run : Str, step : Str }
 
+	valid_key : Key -> Bool
+	valid_key = |key| valid_name(key.run) and valid_name(key.step)
+
 	## `InputConflict`: the step ran before with another input.
 	Error : [Database(Sqlite.QueryError), InputConflict, InvalidKey]
 
@@ -24,7 +27,7 @@ Ledger :: [].{
 	## Run a step and store its result in one transaction.
 	run! : Sqlite.Db, Key, Str, Action => Try(Outcome, Error)
 	run! = |db, key, input, action!| {
-		if !valid_name(key.run) or !valid_name(key.step) {
+		if !valid_key(key) {
 			return Err(InvalidKey)
 		}
 		SQLite.transaction_with!(
@@ -51,3 +54,7 @@ Ledger :: [].{
 
 valid_name : Str -> Bool
 valid_name = |name| !name.is_empty() and name.count_utf8_bytes() <= 256
+
+expect Ledger.valid_key({ run: "run", step: Str.repeat("é", 128) })
+expect !Ledger.valid_key({ run: Str.repeat("é", 129), step: "step" })
+expect !Ledger.valid_key({ run: "run", step: "" })

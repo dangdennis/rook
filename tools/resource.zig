@@ -16,9 +16,11 @@ pub const Options = struct {
     singular: []const u8 = "",
     plural: ?[]const u8 = null,
     api: bool = false,
-    write_access: []const u8 = "policy",
-    layout: []const u8 = "feature",
-    scope: ?[]const u8 = null,
+    layout: Layout = .feature,
+    access: Access = .policy,
+
+    pub const Layout = enum { feature, context };
+    pub const Access = enum { policy, public, owner_policy, owner };
 };
 
 /// The reason a generator step refused.
@@ -280,11 +282,6 @@ fn matches(c: *Context, pattern: []const u8, text: []const u8) bool {
     return (Regex.compile(c.arena, pattern, .{}) catch oom()).fullMatch(c.arena, text) != null;
 }
 
-fn oneOf(value: []const u8, choices: []const []const u8) bool {
-    for (choices) |choice| if (std.mem.eql(u8, value, choice)) return true;
-    return false;
-}
-
 /// The files a resource adds, and main.roc's new text.
 const Plan = struct {
     feature: []const u8,
@@ -299,12 +296,6 @@ const Plan = struct {
 
 /// Generate the resource `options` describes in the app at the absolute path `app`.
 pub fn generate(repo: Repo, c: *Context, app: []const u8, options: Options) Problem!void {
-    const scope = options.scope;
-    if (scope != null and !std.mem.eql(u8, scope.?, "owner")) return c.refuse("Unknown resource scope");
-    if (!oneOf(options.layout, &.{ "feature", "context" })) return c.refuse("Unknown feature layout");
-    const access = options.write_access;
-    if (!oneOf(access, &.{ "policy", "public", "owner" }) or (std.mem.eql(u8, access, "owner") and scope == null) or (std.mem.eql(u8, access, "public") and scope != null))
-        return c.refuse("Unknown write access policy");
     if (!matches(c, "[A-Z][A-Za-z0-9]{0,48}", options.singular)) return c.refuse("Supply a singular PascalCase name such as Order.");
     const feature = options.plural orelse pluralize(c, options.singular);
     if (!matches(c, "[A-Z][A-Za-z0-9]{0,50}", feature)) return c.refuse("Use a PascalCase plural module name.");
@@ -327,7 +318,7 @@ pub fn generate(repo: Repo, c: *Context, app: []const u8, options: Options) Prob
 }
 
 fn planResource(repo: Repo, c: *Context, app: []const u8, feature: []const u8, path: []const u8, table: []const u8, options: Options) Problem!Plan {
-    const scope = options.scope != null;
+    const scope = options.access == .owner_policy or options.access == .owner;
     const api = options.api;
     const main = join(c, app, "main.roc");
     var source: []const u8 = repo.readFile(main, 16 << 20) orelse fail("Cannot read {s}", .{main});
@@ -359,7 +350,7 @@ fn planResource(repo: Repo, c: *Context, app: []const u8, feature: []const u8, p
     source = try register(c, source, feature);
     if (repo.exists(join(c, app, c.cat(&.{ feature, ".roc" }))) or taken) return c.refuse(c.fmt("{s} already exists.", .{feature}));
 
-    const allow = oneOf(options.write_access, &.{ "public", "owner" });
+    const allow = options.access == .public or options.access == .owner;
     // Substitution must happen before roc fmt; this is not a Roc module yet.
     var code = c.swap(readTemplate(repo, c, "Feature.roc.tmpl"), "__ALLOW_WRITE__", if (allow) "True" else "False");
     if (api) code = c.cat(&.{ "import rook.Output\n", code });
@@ -368,23 +359,14 @@ fn planResource(repo: Repo, c: *Context, app: []const u8, feature: []const u8, p
     var imports: []const u8 = "import pf.Sqlite\nimport sql.Postgres\nimport sql.Read";
     if (scope) {
         imports = c.cat(&.{ imports, "\nimport rook.Identity" });
-        code = c.swap(code, "Database.Connection,", "{connection:Database.Connection,principal:Identity.Principal},");
-        code = c.swap(code, "    actions = [", c.cat(&.{ readTemplate(repo, c, "owner.routes"), "\n    actions = [\n        shop_action," }));
-        code = c.swap(code, "    actions = [",
-            \\    unauthorized = Layer.denial(Identity.unauthorized("Rook"))
-            \\    authorize! = |req,ctx| match Identity.authenticate(ctx.users,req) {
-            \\        Ok(principal) => Ok({db:{connection:ctx.db,principal}})
-            \\        Err(_) => Err(unauthorized)
-            \\    }
-            \\    actions = [
-        );
-        code = c.swap(code, "    actions = [", "    actions = Layer.guard([unauthorized], authorize!).routes([");
-    } else {
-        code = c.swap(code, "    actions = [", "    actions = Layer.public([");
+        code = c.cat(&.{ "import rook.PathSegment\n", code });
     }
-    code = c.cat(&.{ "import rook.Layer\n", c.swap(code, "__JSON_ACTIONS__\n    ]", "__JSON_ACTIONS__\n    ])") });
+    code = c.swap(code, "__OWNER_ROUTES__", if (scope) readTemplate(repo, c, "owner.routes") else "");
+    code = c.swap(code, "__OWNER_ACTION__", if (scope) "shop_action," else "");
+    code = c.swap(code, "__LAYER__", if (scope) "Layer.guard([unauthorized], authorize!).routes" else "Layer.public");
+    code = c.swap(code, "__CONNECTION__", if (scope) "{connection:Database.Connection,principal:Identity.Principal}" else "Database.Connection");
     var context: ?[]const u8 = null;
-    if (std.mem.eql(u8, options.layout, "context")) {
+    if (options.layout == .context) {
         context = c.cat(&.{ imports, "\nimport sql.Database\n\n", data_name, " :: [].{\n", store, "}\n" });
         code = c.swap(code, "__STORE_IMPORTS__", c.cat(&.{ if (scope) "import rook.Identity\n" else "", "import ", data_name }));
         code = c.swap(code, "__STORE_FUNCTIONS__", "");

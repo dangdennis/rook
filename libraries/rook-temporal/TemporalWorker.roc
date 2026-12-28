@@ -1,3 +1,4 @@
+import rook.JsonValue
 import Workflow
 import pf.TemporalRpc
 
@@ -17,85 +18,34 @@ TemporalWorker :: [].{
 	## supported workflows.
 	run_once! : Config, (Str, Workflow -> Try(Workflow, Workflow.Error)) => Try(Result, Error)
 	run_once! = |config, decide| {
-		poll = Json.to_str({ namespace: config.namespace, taskQueue: { name: config.queue }, identity: "rook-roc" })
-		raw = TemporalRpc.call!("PollWorkflowTaskQueue", poll)?
-		token_result : Try(Envelope, _)
-		token_result = Json.parse(raw)
-		envelope = token_result ? |_| InvalidResponse
-		token = envelope.taskToken
-		if token.is_empty() {
-			return Ok(Idle)
+		raw = TemporalRpc.call!("PollWorkflowTaskQueue", poll(config))?
+		task = match workflow_task(raw)? {
+			Idle => return Ok(Idle)
+			Ready(value) => value
 		}
-		if !envelope.nextPageToken.is_empty() {
-			return Err(UnsupportedHistory)
-		}
-		if envelope.?query.is_ok() or envelope.?queries.is_ok() or envelope.?messages.is_ok() {
-			return Err(UnsupportedTask)
-		}
-		task_result : Try({ workflowType : { name : Str }, history : { events : List(Workflow.Event) } }, _)
-		task_result = Json.parse(raw)
-		task = task_result ? |_| InvalidResponse
-		choice = Workflow.replay(task.history.events, |flow| decide(task.workflowType.name, flow))?
-		common = { namespace: config.namespace, taskToken: token, identity: "rook-roc" }
-		match choice {
-			Wait => {
-				_ = TemporalRpc.call!("RespondWorkflowTaskCompleted", Json.to_str(common))?
-				Ok(Waiting)
-			}
-			Complete => {
-				command = { commandType: "COMMAND_TYPE_COMPLETE_WORKFLOW_EXECUTION", completeWorkflowExecutionCommandAttributes: {} }
-				body = Json.to_str({ namespace: config.namespace, taskToken: token, identity: "rook-roc", commands: [command] })
-				_ = TemporalRpc.call!("RespondWorkflowTaskCompleted", body)?
-				Ok(Completed)
-			}
-			Fail(reason) => {
-				command = { commandType: "COMMAND_TYPE_FAIL_WORKFLOW_EXECUTION", failWorkflowExecutionCommandAttributes: { failure: { message: reason, applicationFailureInfo: { type: "WorkflowFailed", nonRetryable: Bool.True } } } }
-				body = Json.to_str({ namespace: config.namespace, taskToken: token, identity: "rook-roc", commands: [command] })
-				_ = TemporalRpc.call!("RespondWorkflowTaskCompleted", body)?
-				Ok(Failed)
-			}
-			Schedule(activity) => {
-				max_attempts : I32
-				max_attempts = 3
-				attrs = {
-					activityId: activity.id,
-					activityType: { name: activity.name },
-					taskQueue: { name: config.queue },
-					startToCloseTimeout: "30s",
-					scheduleToCloseTimeout: "180s",
-					retryPolicy: { maximumAttempts: max_attempts },
-				}
-				command = { commandType: "COMMAND_TYPE_SCHEDULE_ACTIVITY_TASK", scheduleActivityTaskCommandAttributes: attrs }
-				body = Json.to_str({ namespace: config.namespace, taskToken: token, identity: "rook-roc", commands: [command] })
-				_ = TemporalRpc.call!("RespondWorkflowTaskCompleted", body)?
-				Ok(Scheduled)
-			}
-		}
+		choice = Workflow.replay(task.events, |flow| decide(task.name, flow))?
+		(body, result) = response(config, task.token, choice)
+		_ = TemporalRpc.call!("RespondWorkflowTaskCompleted", body)?
+		Ok(result)
 	}
 
 	## Handle one activity. Deduplicate retries by `(run_id, id)`.
 	activity_once! : Config, (Activity => Try({}, Str)) => Try(Result, Error)
 	activity_once! = |config, handle!| {
-		poll = Json.to_str({ namespace: config.namespace, taskQueue: { name: config.queue }, identity: "rook-roc" })
-		raw = TemporalRpc.call!("PollActivityTaskQueue", poll)?
-		token_result : Try(Envelope, _)
-		token_result = Json.parse(raw)
-		envelope = token_result ? |_| InvalidResponse
-		if envelope.taskToken.is_empty() {
-			return Ok(Idle)
+		raw = TemporalRpc.call!("PollActivityTaskQueue", poll(config))?
+		task = match activity_task(raw)? {
+			Idle => return Ok(Idle)
+			Ready(value) => value
 		}
-		parsed : Try({ activityType : { name : Str }, workflowExecution : { workflowId : Str, runId : Str }, activityId : Str, attempt : I32 }, _)
-		parsed = Json.parse(raw)
-		task = parsed ? |_| InvalidResponse
-		activity = { id: task.activityId, name: task.activityType.name, workflow_id: task.workflowExecution.workflowId, run_id: task.workflowExecution.runId, attempt: task.attempt }
-		match handle!(activity) {
+		common = reply(config, task.token)
+		match handle!(task.activity) {
 			Ok({}) => {
-				body = Json.to_str({ namespace: config.namespace, taskToken: envelope.taskToken, identity: "rook-roc" })
-				_ = TemporalRpc.call!("RespondActivityTaskCompleted", body)?
+				_ = TemporalRpc.call!("RespondActivityTaskCompleted", Json.to_str(common))?
 				Ok(ActivityCompleted)
 			}
 			Err(reason) => {
-				body = Json.to_str({ namespace: config.namespace, taskToken: envelope.taskToken, identity: "rook-roc", failure: { message: reason, applicationFailureInfo: { type: "ActivityFailed" } } })
+				{ namespace, taskToken, identity } = common
+				body = Json.to_str({ namespace, taskToken, identity, failure: { message: reason, applicationFailureInfo: { type: "ActivityFailed" } } })
 				_ = TemporalRpc.call!("RespondActivityTaskFailed", body)?
 				Ok(ActivityFailed)
 			}
@@ -103,12 +53,138 @@ TemporalWorker :: [].{
 	}
 }
 
-Envelope :: {
+# An empty poll omits the task fields. Require them before handing a task to the app.
+WorkflowPoll :: {
 	taskToken : Str ?? "",
 	nextPageToken : Str ?? "",
 	query ?: {},
 	queries ?: {},
 	messages ?: List({}),
+	workflowType ?: { name : Str },
+	history ?: { events : List(Workflow.Event) },
 }.{
 	parser_for : _
+}
+
+ActivityPoll :: {
+	taskToken : Str ?? "",
+	activityType ?: { name : Str },
+	workflowExecution ?: { workflowId : Str, runId : Str },
+	activityId ?: Str,
+	attempt ?: I32,
+}.{
+	parser_for : _
+}
+
+WorkflowTask : { token : Str, name : Str, events : List(Workflow.Event) }
+
+workflow_task : Str -> Try([Idle, Ready(WorkflowTask)], TemporalWorker.Error)
+workflow_task = |raw| {
+	task : WorkflowPoll
+	task = JsonValue.parse_typed(raw) ? |_| InvalidResponse
+	if task.taskToken.is_empty() {
+		return Ok(Idle)
+	}
+	if !task.nextPageToken.is_empty() {
+		return Err(UnsupportedHistory)
+	}
+	if task.?query.is_ok() or task.?queries.is_ok() or task.?messages.is_ok() {
+		return Err(UnsupportedTask)
+	}
+	kind = task.?workflowType ? |_| InvalidResponse
+	history = task.?history ? |_| InvalidResponse
+	Ok(Ready({ token: task.taskToken, name: kind.name, events: history.events }))
+}
+
+ActivityTask : { token : Str, activity : TemporalWorker.Activity }
+
+activity_task : Str -> Try([Idle, Ready(ActivityTask)], TemporalWorker.Error)
+activity_task = |raw| {
+	task : ActivityPoll
+	task = JsonValue.parse_typed(raw) ? |_| InvalidResponse
+	if task.taskToken.is_empty() {
+		return Ok(Idle)
+	}
+	kind = task.?activityType ? |_| InvalidResponse
+	execution = task.?workflowExecution ? |_| InvalidResponse
+	activity = {
+		id: task.?activityId ? |_| InvalidResponse,
+		name: kind.name,
+		workflow_id: execution.workflowId,
+		run_id: execution.runId,
+		attempt: task.?attempt ? |_| InvalidResponse,
+	}
+	Ok(Ready({ token: task.taskToken, activity }))
+}
+
+poll : TemporalWorker.Config -> Str
+poll = |config| Json.to_str({ namespace: config.namespace, taskQueue: { name: config.queue }, identity: "rook-roc" })
+
+reply : TemporalWorker.Config, Str -> { namespace : Str, taskToken : Str, identity : Str }
+reply = |config, token| { namespace: config.namespace, taskToken: token, identity: "rook-roc" }
+
+with_command = |{ namespace, taskToken, identity }, command|
+	Json.to_str({ namespace, taskToken, identity, commands: [command] })
+
+response : TemporalWorker.Config, Str, Workflow.Decision -> (Str, TemporalWorker.Result)
+response = |config, token, choice| {
+	common = reply(config, token)
+	match choice {
+		Wait => (Json.to_str(common), Waiting)
+		Complete => {
+			command = { commandType: "COMMAND_TYPE_COMPLETE_WORKFLOW_EXECUTION", completeWorkflowExecutionCommandAttributes: {} }
+			(with_command(common, command), Completed)
+		}
+		Fail(reason) => {
+			failure = { message: reason, applicationFailureInfo: { type: "WorkflowFailed", nonRetryable: Bool.True } }
+			command = { commandType: "COMMAND_TYPE_FAIL_WORKFLOW_EXECUTION", failWorkflowExecutionCommandAttributes: { failure: failure } }
+			(with_command(common, command), Failed)
+		}
+		Schedule(activity) => {
+			attrs = {
+				activityId: activity.id,
+				activityType: { name: activity.name },
+				taskQueue: { name: config.queue },
+				startToCloseTimeout: "30s",
+				scheduleToCloseTimeout: "180s",
+				retryPolicy: { maximumAttempts: 3.I32 },
+			}
+			command = { commandType: "COMMAND_TYPE_SCHEDULE_ACTIVITY_TASK", scheduleActivityTaskCommandAttributes: attrs }
+			(with_command(common, command), Scheduled)
+		}
+	}
+}
+
+expect {
+	read = |raw| workflow_task(raw).map_ok(
+		|result| match result {
+			Idle => Idle
+			Ready(task) => Ready(task.token, task.name, task.events.len())
+		},
+	)
+	read("{}") == Ok(Idle)
+		and read("{\"taskToken\":\"t\"}") == Err(InvalidResponse)
+		and read("{\"taskToken\":\"t\",\"nextPageToken\":\"p\"}") == Err(UnsupportedHistory)
+		and read("{\"taskToken\":\"t\",\"query\":{}}") == Err(UnsupportedTask)
+		and read("{\"taskToken\":\"t\",\"workflowType\":{\"name\":\"Order\"},\"history\":{\"events\":[{\"eventId\":\"1\",\"eventType\":\"EVENT_TYPE_WORKFLOW_EXECUTION_STARTED\"}]}}") == Ok(Ready("t", "Order", 1))
+}
+
+expect activity_task("{}") == Ok(Idle)
+expect activity_task("{\"taskToken\":\"t\"}") == Err(InvalidResponse)
+
+expect {
+	raw = Json.to_str({ taskToken: "t", activityId: "a", activityType: { name: "Ship" }, workflowExecution: { workflowId: "w", runId: "r" }, attempt: 2.I32 })
+	activity_task(raw) == Ok(Ready({ token: "t", activity: { id: "a", name: "Ship", workflow_id: "w", run_id: "r", attempt: 2 } }))
+}
+
+expect {
+	config = { namespace: "ns", queue: "q" }
+	(wait, waiting) = response(config, "token", Wait)
+	(complete, completed) = response(config, "token", Complete)
+	(fail, failed) = response(config, "token", Fail("reason"))
+	(schedule, scheduled) = response(config, "token", Schedule({ id: "a", name: "Ship" }))
+	waiting == Waiting and !wait.contains("commands")
+		and completed == Completed and complete.contains("COMMAND_TYPE_COMPLETE_WORKFLOW_EXECUTION")
+		and failed == Failed and fail.contains("reason")
+		and scheduled == Scheduled and schedule.contains("Ship") and schedule.contains("token")
 }

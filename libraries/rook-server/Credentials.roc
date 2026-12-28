@@ -1,4 +1,5 @@
 import rook.Identity
+import rook.JsonValue
 import Serve
 import Settings
 
@@ -18,7 +19,7 @@ Credentials :: [].{
 			Err(Missing) => Err(Missing)
 			Ok(json) => {
 				users : List(Identity.Credential)
-				users = Json.parse(json) ? |_| InvalidSetting("ROOK_PRINCIPALS must be a JSON array of records with an owner and a token")
+				users = JsonValue.parse_typed(json) ? |_| InvalidSetting("ROOK_PRINCIPALS must be a JSON array of records with an owner and a token")
 				Identity.registry(users).map_err(|InvalidCredentials(reason)| InvalidSetting("ROOK_PRINCIPALS: ${reason}"))
 			}
 		}
@@ -53,6 +54,14 @@ expect {
 expect {
 	match Credentials.load_from(Ok("broken")) {
 		Err(InvalidSetting(message)) => message == "ROOK_PRINCIPALS must be a JSON array of records with an owner and a token"
+		_ => Bool.False
+	}
+}
+
+expect {
+	nested = "${Str.repeat("[", 512)}0${Str.repeat("]", 512)}"
+	match Credentials.load_from(Ok("[{\"owner\":\"jo\",\"token\":\"${token}\",\"extra\":${nested}}]")) {
+		Err(InvalidSetting(message)) => !message.contains(token)
 		_ => Bool.False
 	}
 }

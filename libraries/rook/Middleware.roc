@@ -560,8 +560,8 @@ Middleware :: [].{
 	## Whether the request has exactly one `Host` and it matches.
 	host_allowed : List(HostPattern), Req -> Bool
 	host_allowed = |hosts, req|
-		match req.header_all("Host") {
-			[host] => hosts.any(|pattern| pattern.matches(host))
+		match HttpHeaders.single(req.headers(), "Host") {
+			Ok(host) => hosts.any(|pattern| pattern.matches(host))
 			_ => Bool.False
 		}
 
@@ -588,15 +588,20 @@ Middleware :: [].{
 	## `Host`.
 	is_cross_site : List(Origin), Req -> Bool
 	is_cross_site = |origins, req| {
-		fetch_site = (req.header("Sec-Fetch-Site") ?? "same-origin").trim().with_ascii_lowercased()
-		if fetch_site != "same-origin" and fetch_site != "none" {
-			Bool.True
-		} else {
-			match req.header_all("Origin") {
-				[] => Bool.False
-				[sent] => !is_site_origin(origins, sent, req)
-				_ => Bool.True
+		match HttpHeaders.single(req.headers(), "Sec-Fetch-Site") {
+			Err(Repeated) => return Bool.True
+			Err(Missing) => {}
+			Ok(value) => {
+				site = value.trim()
+				if !site.caseless_ascii_equals("same-origin") and !site.caseless_ascii_equals("none") {
+					return Bool.True
+				}
 			}
+		}
+		match HttpHeaders.single(req.headers(), "Origin") {
+			Err(Missing) => Bool.False
+			Err(Repeated) => Bool.True
+			Ok(sent) => !is_site_origin(origins, sent, req)
 		}
 	}
 
@@ -624,7 +629,7 @@ is_site_origin = |origins, sent, req|
 	match Origin.parse(sent) {
 		Ok(origin) =>
 			if origins.is_empty() {
-				match req.header("Host") {
+				match HttpHeaders.single(req.headers(), "Host") {
 					Ok(host) => origin.matches_host(host)
 					Err(_) => Bool.False
 				}

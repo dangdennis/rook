@@ -44,7 +44,17 @@ Manual :: [].{
 		{ path: "/guide/manual.html", label: "Building the manual", group: "Contribute", source: p_manual },
 	]
 
-	pages = || entries.map(render)
+	Article : { entry : Entry, title : Str, lead : Str, content : Markup.Parts, headings : Str }
+
+	pages : () -> List(Page)
+	pages = || {
+		articles = entries.map(compile)
+		walkthrough = entries.keep_if(|item| item.group == "Start here" or item.group == "Build an app")
+		groups = ["Start here", "Build an app", "Choose a workflow", "Look it up", "Contribute"].map(
+			|group| (group, articles.keep_if(|article| article.entry.group == group)),
+		)
+		articles.map(|article| render(article, walkthrough, groups))
+	}
 
 	policy : Csp
 	policy =
@@ -57,32 +67,38 @@ Manual :: [].{
 			.base_uri(["'none'"])
 			.form_action(["'none'"])
 
-	render : Entry -> Page
-	render = |entry| {
+	compile : Entry -> Article
+	compile = |entry| {
 		lines = entry.source.split_on("\n")
 		(title, lead, rest) = match lines {
 			[first, "", description, "", .. as content] => (first.drop_prefix("# "), description, content)
 			_ => (entry.label, "", lines)
 		}
-		content = Markup.compile(Str.join_with(rest, "\n"))
+		content = Markup.compile(rest)
+		headings = Str.join_with(content.sections.map(|section| section.title), "\n")
+		{ entry, title, lead, content, headings }
+	}
+
+	render : Article, List(Entry), List((Str, List(Article))) -> Page
+	render = |{ entry, title, lead, content, .. }, walkthrough, navigation| {
 		overview = entry.path == "/"
-		walkthrough = entries.keep_if(|item| item.group == "Start here" or item.group == "Build an app")
 		position = walkthrough.find_first_index(|item| item.path == entry.path)
-		groups = ["Start here", "Build an app", "Choose a workflow", "Look it up", "Contribute"].map(
-			|group| {
-				items = entries.keep_if(|item| item.group == group).map(
-					|item| {
+		groups = navigation.map(
+			|(group, articles)| {
+				items = articles.map(
+					|article| {
+						item = article.entry
 						current = item.path == entry.path
-						sections = item.source.split_on("\n").keep_if(|line| line.starts_with("## ")).map(|line| line.drop_prefix("## "))
 						link = Html.a(
-							[Attr.href(item.path), Attr.data("sections", Str.join_with(sections, "\n")), Attr.when(current, Attr.aria("current", "page"))],
+							[Attr.href(item.path), Attr.data("sections", article.headings), Attr.when(current, Attr.aria("current", "page"))],
 							[Html.text(item.label)],
 						)
-						toc = Html.when(
-							current and !content.sections.is_empty(),
-							Html.ul([Attr.class("toc")], content.sections.map(|section| Html.li([], [Html.a([Attr.href("#${section.id}")], [Html.text(section.title)])]))),
-						)
-						Html.li([], [link, toc])
+						if current and !content.sections.is_empty() {
+							links = content.sections.map(|section| Html.li([], [Html.a([Attr.href("#${section.id}")], [Html.text(section.title)])]))
+							Html.li([], [link, Html.ul([Attr.class("toc")], links)])
+						} else {
+							Html.li([], [link])
+						}
 					},
 				)
 				Html.div([Attr.class("nav-group")], [Html.h2([], [Html.text(group)]), Html.ul([], items)])

@@ -45,6 +45,16 @@ JsonValue := [
 	typed_depth_limit : U64
 	typed_depth_limit = 512
 
+	## Decode a known type from external text. The nesting limit also covers skipped fields.
+	## Annotate the result to select the type. Use `parse` for an unknown schema.
+	parse_typed : Str -> Try(_, [TooDeep, InvalidJson(Str)])
+	parse_typed = |text|
+		if exceeds_depth(text.to_utf8(), typed_depth_limit) {
+			Err(TooDeep)
+		} else {
+			Ok(Json.parse(text)?)
+		}
+
 	## Scan nesting without recursion. The decoder still checks syntax.
 	exceeds_depth : List(U8), U64 -> Bool
 	exceeds_depth = |bytes, limit| {
@@ -461,4 +471,13 @@ expect {
 	limit = JsonValue.typed_depth_limit
 	nested = |n| Str.repeat("[", n).concat("0").concat(Str.repeat("]", n)).to_utf8()
 	!JsonValue.exceeds_depth(nested(limit), limit) and JsonValue.exceeds_depth(nested(limit + 1), limit)
+}
+
+expect {
+	decode : Str -> Try({ id : I64 }, [TooDeep, InvalidJson(Str)])
+	decode = |source| JsonValue.parse_typed(source)
+	nested = |n| "{\"id\":7,\"extra\":${Str.repeat("[", n)}0${Str.repeat("]", n)}}"
+	decode(nested(511)) == Ok({ id: 7 })
+		and decode(nested(512)) == Err(TooDeep)
+		and decode("{}").is_err()
 }

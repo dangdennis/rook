@@ -370,13 +370,13 @@ Req :: {
 			return Err(BadRequest("the body must be JSON, sent with Content-Type: application/json"))
 		}
 		body_text = text(req)?
-		if JsonValue.exceeds_depth(req.body, JsonValue.typed_depth_limit) {
-			limit = JsonValue.typed_depth_limit.to_str()
-			return Err(BadRequest("the JSON body nests arrays and objects more than ${limit} deep"))
-		}
-		match Json.parse(body_text) {
+		match JsonValue.parse_typed(body_text) {
 			Ok(value) => Ok(value)
-			Err(problem) => Err(BadRequest(json_error(problem)))
+			Err(TooDeep) => {
+				limit = JsonValue.typed_depth_limit.to_str()
+				Err(BadRequest("the JSON body nests arrays and objects more than ${limit} deep"))
+			}
+			Err(InvalidJson(detail)) => Err(BadRequest(json_error(detail)))
 		}
 	}
 
@@ -635,16 +635,13 @@ expect Req.from_request(Request.from_method(GET).with_uri("/")).time() == Err(No
 expect Req.get("/a/?q=1").with_path("/a").target() == "/a?q=1"
 expect Req.get("/a?q=1").with_path("/b?z=2").target() == "/b?z=2"
 
-json_error : [InvalidJson(Str), MissingRequiredField(Str), ..] -> Str
-json_error = |problem|
-	match problem {
-		MissingRequiredField(field) => "the JSON body is missing the field `${field}`"
-		InvalidJson(detail) if detail.starts_with("Missing field: ") => {
-			field = detail.drop_prefix("Missing field: ")
-			"the JSON body is missing the field `${field}`"
-		}
-		InvalidJson(detail) => "invalid JSON body: ${detail}"
-		other => "invalid JSON body: ${Str.inspect(other)}"
+json_error : Str -> Str
+json_error = |detail|
+	if detail.starts_with("Missing field: ") {
+		field = detail.drop_prefix("Missing field: ")
+		"the JSON body is missing the field `${field}`"
+	} else {
+		"invalid JSON body: ${detail}"
 	}
 
 expect {

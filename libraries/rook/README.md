@@ -95,6 +95,7 @@ For Roc 0.1 applications, see [Build apps with Rook](../../tools/README.md) for 
 | `Middleware` | Combinators (`before`, `after`, `under`) and the built-ins: CORS, security headers, ETag, request ids, logging, method override, auth, ... |
 | `Html`, `Attr`, `Htmx` | A typed HTML DSL that escapes by default, attributes that block `javascript:` URLs, and htmx attributes and response headers |
 | `AttrName`, `FormMethod`, `Script` | Attribute names, form methods and script text; the compiler checks literals |
+| `JsonValue` | Decode external text with `parse_typed` for a known type or `parse` for a dynamic value. For HTTP requests, use `Req.json` to check the media type too. |
 | `Body`, `Schema` | Bind form or JSON input to a domain validator and describe its fields in JSON Schema |
 | `Output` | Return a domain value or typed failure from a JSON resource and document its HTTP responses |
 | `Inertia` | Serve Inertia pages, partial visits and version reloads |

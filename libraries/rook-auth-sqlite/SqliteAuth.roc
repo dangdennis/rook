@@ -1,4 +1,5 @@
 import pf.Sqlite
+import rook.JsonValue
 import auth.Auth
 import auth.Logins
 import auth.OAuth
@@ -93,7 +94,7 @@ SqliteAuth :: [].{
 			match row {
 				Some({ name, redirects }) => {
 					addresses : List(Str)
-					addresses = Json.parse(redirects) ? |_| Unavailable
+					addresses = JsonValue.parse_typed(redirects) ? |_| Unavailable
 					Ok(Some({ id, name, redirects: addresses }))
 				}
 				None => Ok(None)

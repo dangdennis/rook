@@ -8,6 +8,10 @@ import Value
 Features :: [].{
 	run! : Str => Try({}, Str)
 	run! = |rocky| {
+		for args in [["help", "generate"], ["generate", "--help"]] {
+			help = Tool.run!(rocky, ["rook"].concat(args), "")?
+			Check.that!("generator help explains owner access outside an app", help.ok and help.output.contains("--scope owner"), help.output)?
+		}
 		custom_startups!(rocky)?
 		Tool.mkdir!("apps")?
 		Tool.scratch_in!("apps", "tmp", |dir| generated!(rocky, dir))?
@@ -59,9 +63,14 @@ generated! = |rocky, dir| {
 		[("ROOK_BACKEND", "invalid")],
 		|port| Check.that!("the edited starter answers", Client.get!(port, "/hello/roc")?.body == "Welcome, roc!", ""),
 	)?
+	original = Tool.read!(main)?
+	for flags in [["--write-access=owner"], ["--scope", "owner", "--write-access", "public"], ["--layout", "other"]] {
+		refused = resource!(rocky, dir, ["Order"].concat(flags))?
+		Check.that!("invalid feature options leave the starter intact", !refused.ok and Tool.read!(main)? == original and !Tool.exists!("${dir}/Orders.roc"), refused.output)?
+	}
 	for (singular, args) in [
 		("Order", ["--json", "--write-access", "public"]),
-		("Invoice", ["--layout", "context"]),
+		("Invoice", ["--layout=context"]),
 		("Note", ["--json", "--write-access", "owner", "--layout", "context", "--scope", "owner"]),
 	] {
 		result = resource!(rocky, dir, [singular].concat(args))?

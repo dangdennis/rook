@@ -23,25 +23,38 @@ for tool in zig cargo rustc rook; do
 	printf '#!/bin/sh\necho "$0" >> "$ROOK_TOOL_LOG"\nexit 1\n' >"$work/blocked/$tool"
 	chmod +x "$work/blocked/$tool"
 done
-mkdir -p "$work/cache/roc/packages"
-for package in .cache/roc/packages/*; do
-	[ -d "$package" ] || continue
-	ln -s "$root/$package" "$work/cache/roc/packages/"
-done
+project="$work/project"
+if [ "$#" -eq 2 ]; then
+	url=$2
+	[ "${url##*/}" = "$archive" ]
+	cd "$project"
+	roc install rook "$url"
+	entry=rook
+else
+	mkdir -p "$work/cache/roc/packages"
+	for package in .cache/roc/packages/*; do
+		[ -d "$package" ] || continue
+		ln -s "$root/$package" "$work/cache/roc/packages/"
+	done
+	entry="$root/tools/cli/main.roc"
+fi
 (cd "$work" && roc unbundle "$kit/$archive")
 source="$work/${archive%.tar.zst}"
 roc check "$source/main.roc"
-cmp LICENSE "$source/LICENSE"
-diff -r tools/templates "$source/tools/templates"
+cmp "$root/LICENSE" "$source/LICENSE"
+diff -r "$root/tools/templates" "$source/tools/templates"
 if find "$source" -type f ! -name '*.roc' ! -path "$source/tools/templates/*" ! -name LICENSE | grep .; then
 	echo "Unexpected file in the source bundle" >&2
 	exit 1
 fi
-entry="$root/tools/cli/main.roc"
-project="$work/project"
 roc run "$entry" help generate | grep -q -- '--scope owner'
 roc run "$entry" help all | grep -q 'roc build'
 roc run "$entry" -C "$project" new shop
+if [ "$entry" = rook ]; then
+	mkdir "$work/expected"
+	(cd "$root" && roc run tools/cli/main.roc -C "$work/expected" new shop)
+	diff -r "$work/expected/shop" "$project/shop"
+fi
 cmp "$root/LICENSE" "$project/shop/vendor/rook/LICENSE"
 for package in "$source"/libraries/*; do
 	diff -r "$package" "$project/shop/vendor/rook/$(basename "$package")"
@@ -79,7 +92,11 @@ fi
 [ ! -e shop/smoke.sqlite ]
 roc run "$entry" -C shop routes | grep /orders
 roc run "$entry" -C shop openapi >openapi.json
-[ "$(head -c 1 openapi.json)" = '{' ]
+if command -v jq >/dev/null; then
+	jq -e '.openapi and .paths["/api/orders"]' openapi.json >/dev/null
+else
+	[ "$(head -c 1 openapi.json)" = '{' ]
+fi
 grep -q '"/api/orders"' openapi.json
 [ -x shop/.rook/inspect ]
 cmp production shop/main

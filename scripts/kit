@@ -1,7 +1,7 @@
 #!/bin/sh
 # `zig build kit`: pack what an app outside this repository needs, once per
-# system, from the committed files and the `rook` built for that system in
-# OUTPUT/SYSTEM/rook. Each archive unpacks to rook-VERSION/, and SHA256SUMS
+# system, from the committed files and both binaries in OUTPUT/SYSTEM/.
+# Each archive unpacks to rook-VERSION/, and SHA256SUMS
 # names them all. libraries/rook-worker compiles against platforms/ and scripts/roc.
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,6 +13,7 @@ for system in linux-x86_64 macos-arm64; do
 	# The commit's own time, so packing a commit twice gives the same bytes.
 	git archive --format=tar --mtime="$(git log -1 --format=%cI)" \
 		--prefix="rook-$version/bin/" --add-file="$output/$system/rook" \
+		--add-file="$output/$system/rocky" \
 		--prefix="rook-$version/" HEAD \
 		.roc-version LICENSE README.md docs/releases.md docs/roc-bugs.md \
 		libraries toolchain.json tools/README.md tools/templates \

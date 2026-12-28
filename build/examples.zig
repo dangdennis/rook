@@ -36,7 +36,7 @@ const Steps = struct {
         const driver = "../.build/rook-tests";
         const command = if (postgres) s.r.pg(dir, &.{driver}) else s.r.runIn(dir, &.{driver});
         command.addArg(name);
-        if (tool) command.addArtifactArg2(s.r.tool, .{ .make_absolute = true });
+        if (tool) s.r.addToolArg(command);
         command.step.dependOn(&s.r.setup.step);
         command.step.dependOn(s.r.buildApp("tests/main.roc", ".build/rook-tests", &.{"--opt=speed"}));
         for (needs) |need| command.step.dependOn(need);

@@ -19,8 +19,8 @@ mise run doctor                # what is missing or the wrong version, and the f
 - GitHub's workflows start only by hand. Don't add `push`, `pull_request` or
   `schedule` triggers; start one with `gh workflow run` for a system you lack.
 - No mise in a sandbox? `npm install -g @jdxcode/mise` installs it.
-- Don't add Python. Tooling is Zig (`tools/`, `build/`) and POSIX shell
-  (`scripts/`).
+- Don't add Python. The Rook CLI is Roc (`tools/cli/`). Native tooling is
+  Zig (`tools/`, `build/`) and POSIX shell (`scripts/`).
 
 ## Entire
 

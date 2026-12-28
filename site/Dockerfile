@@ -15,7 +15,7 @@ WORKDIR /src
 COPY build.zig build.zig.zon toolchain.json .roc-version ./
 COPY build/ build/
 COPY tools/ tools/
-RUN zig build tools && cp zig-out/bin/rocky /usr/local/bin/rocky \
+RUN zig build rocky && cp zig-out/bin/rocky /usr/local/bin/rocky \
  && rocky setup
 COPY libraries/ libraries/
 COPY platforms/web/dist/ platforms/web/dist/

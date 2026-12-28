@@ -36,8 +36,9 @@ quick checks, `mise run ci` everything a PR must pass to merge, and
 `mise run doctor` lists what is missing (see `CONTRIBUTING.md`). There is no
 Makefile. GitHub's workflows start only by hand.
 
-The Zig tool `rocky` (`tools/rocky.zig`, installed by `zig build tools` into
-`zig-out/bin/`, also as `rook`): `rocky roc COMMAND APP` runs the compiler
+`zig build tools` installs the Zig helper `rocky` (`tools/rocky.zig`) in
+`zig-out/bin/` beside the Roc CLI from `tools/cli/`. `rocky rook` runs that
+CLI. `rocky roc COMMAND APP` runs the compiler
 with the app's pinned packages (`--replace-dep` with SHA-256-checked
 archives and the native Rook web platform);
 `rocky build APP OUTPUT [OPTIONS]` builds only when the compiler, options,

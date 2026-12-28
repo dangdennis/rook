@@ -145,7 +145,7 @@ const Tests = struct {
             break :parallel cmd;
         } else if (postgres) r.pg(".", &.{driver}) else r.runIn(".", &.{driver});
         run.addArg(args[0]);
-        if (tool) run.addArtifactArg2(r.tool, .{ .make_absolute = true });
+        if (tool) r.addToolArg(run);
         run.addArgs(args[1..]);
         run.setName(r.b.fmt("rook-tests {s}", .{args[0]}));
         if (t.harness == null) run.step.dependOn(t.steps.app("rook-tests", "tests/main.roc"));

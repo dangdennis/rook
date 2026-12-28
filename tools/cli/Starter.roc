@@ -1,13 +1,13 @@
-import pf.Cmd
+import Files
 import pf.Env
 import pf.Path
 import pf.Stdout
 
 Starter :: [].{
-	create! : Path, Str => Try({}, Str)
-	create! = |rocky, name| {
+	create! : Str => Try({}, Str)
+	create! = |name| {
 		if (!valid_name(name)) return Err("Supply an app name using lowercase letters, numbers, hyphens or underscores.")
-		root = Cmd.capture!(rocky.to_os_str(), ["action", "root"]) ? |_| "Cannot locate Rook's toolchain.json"
+		root = Files.root!()?
 		cwd = Env.cwd!() ? |_| "Cannot read the current directory"
 		here = cwd.to_str() ? |_| "The current directory must be valid UTF-8"
 		parent = if (here == root or here.starts_with("${root}/")) Path.unix(root).join("apps") else cwd

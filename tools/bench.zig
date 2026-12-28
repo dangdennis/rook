@@ -8,7 +8,7 @@ const json = std.json;
 const Value = json.Value;
 const Repo = @import("repo.zig");
 const http = @import("http.zig");
-const routes = @import("routes.zig");
+const report_json = @import("report.zig");
 const fail = Repo.fail;
 const oom = Repo.oom;
 
@@ -223,7 +223,7 @@ fn pageBytes(repo: Repo, bytes: []const u8) Value {
 /// Write `report` to .build/NAME as indented JSON and print it.
 fn writeReport(repo: Repo, name: []const u8, report: Value) void {
     var out: std.ArrayList(u8) = .empty;
-    routes.write(repo.arena, &out, report, 0) catch oom();
+    report_json.write(repo.arena, &out, report, 0) catch oom();
     out.append(repo.arena, '\n') catch oom();
     const dir = repo.path(&.{".build"});
     std.Io.Dir.cwd().createDirPath(repo.io, dir) catch |err| fail("Cannot create {s}: {t}", .{ dir, err });
@@ -323,7 +323,7 @@ pub fn chapters(repo: Repo, binary_path: []const u8) void {
         line.put("p50_ms", float(samples[49], 2));
         line.put("p95_ms", float(samples[94], 2));
         var out: std.ArrayList(u8) = .empty;
-        routes.write(repo.arena, &out, line.value(), null) catch oom();
+        report_json.write(repo.arena, &out, line.value(), null) catch oom();
         out.append(repo.arena, '\n') catch oom();
         repo.out(out.items);
     }

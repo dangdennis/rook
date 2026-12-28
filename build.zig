@@ -80,10 +80,6 @@ fn addTool(b: *Build, target: Build.ResolvedTarget) *Step.Compile {
             .link_libc = true,
         }),
     });
-    const sqlite = b.dependency("sqlite", .{});
-    const sqlite_api = b.addTranslateC(.{ .root_source_file = sqlite.path("sqlite3.h"), .target = target, .optimize = .ReleaseSafe });
-    tool.root_module.addImport("sqlite3", sqlite_api.createModule());
-    tool.root_module.addCSourceFile(.{ .file = sqlite.path("sqlite3.c"), .flags = &.{ "-DSQLITE_THREADSAFE=0", "-DSQLITE_OMIT_LOAD_EXTENSION" } });
     return tool;
 }
 

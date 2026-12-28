@@ -45,6 +45,24 @@ cmp original.roc shop/main.roc
 "$rook" build shop/main.roc "$work/plain"
 [ -x "$work/plain" ]
 "$rook" -C shop routes | grep /orders
+"$rook" -C shop openapi >openapi.json
+grep -q '"/api/orders"' openapi.json
+
+# Supplying a database and paths must work outside a project. A valid write
+# prepares without changing the file. Multiple and positional statements fail.
+: >"empty db.sqlite"
+printf '%s\n' 'CREATE TABLE orders(id INTEGER)' >create.sql
+printf '%s\n' "SELECT :id, '?' /* ? */" >query.sql
+"$rook" sql check --database "empty db.sqlite" create.sql query.sql
+[ ! -s "empty db.sqlite" ]
+for sql in 'SELECT * FROM orders' 'SELECT ?1' 'SELECT 1; SELECT 2' '-- empty'; do
+	printf '%s\n' "$sql" >bad.sql
+	if "$rook" sql check --database "empty db.sqlite" bad.sql; then
+		echo "Unexpectedly accepted $sql" >&2
+		exit 1
+	fi
+done
+
 port=$((20000 + $$ % 20000))
 
 # Serve the shop from a built binary and read two of its pages.
@@ -72,4 +90,36 @@ quick=$("$rook" -C shop build --dev)
 [ "$released" != "$quick" ]
 serves "$released"
 serves "$quick"
+# Exercise the supervisor with the already-built development binary.
+ROOK_PORT=$port "$rook" -C shop dev >dev.log 2>&1 &
+server=$!
+await_page() {
+	tries=0
+	until [ "$(curl --max-time 2 --fail --silent "http://127.0.0.1:$port/hello/kit" || true)" = "$1" ]; do
+		tries=$((tries + 1))
+		if [ "$tries" -ge 100 ] || ! kill -0 "$server" 2>/dev/null; then
+			cat dev.log >&2
+			exit 1
+		fi
+		sleep 0.2
+	done
+}
+await_page "Hello, kit!"
+cp shop/main.roc good.roc
+printf '\nbroken = unbound_value\n' >>shop/main.roc
+tries=0
+until grep -q 'Build failed' dev.log; do
+	tries=$((tries + 1))
+	if [ "$tries" -ge 100 ]; then
+		cat dev.log >&2
+		exit 1
+	fi
+	sleep 0.2
+done
+await_page "Hello, kit!"
+sed 's/Hello, /Welcome, /' good.roc >shop/main.roc
+await_page "Welcome, kit!"
+kill "$server"
+wait "$server"
+server=
 echo "An app outside the repository runs on $(basename "$archive")"

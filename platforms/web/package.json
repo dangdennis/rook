@@ -1,7 +1,7 @@
 {
   "repository": "dangdennis/rook",
-  "tag": "rook-web-0.1-f469251",
-  "asset": "7rhu4DkuMb9V6ToFvQfHM9cpXhQQuXz9EKGkdC8qZGKo.tar.zst",
-  "sha256": "0a5d348f3731e7853f08198ff41cab30e2d81e474330537da349c47a8122746b",
+  "tag": "rook-web-0.1-8f3ba9a",
+  "asset": "2QhQNqXrK8wxEEnxsGZ4aeu8xvYHjy7nh3hKm6K61z5P.tar.zst",
+  "sha256": "286bf4a1349529b76e29e5a6cf8fb01cc569b20b4e2c27e9b0dac61ee16c0a48",
   "targets": ["x64musl", "arm64mac"]
 }

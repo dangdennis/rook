@@ -4,11 +4,14 @@ app [Context, program] {
 	roc: "nightly-2026-12-26-fe36e5c",
 }
 
+import pf.Aead
+import pf.Http
 import pf.WebAuthn
 import pf.Password
 import pf.Pg
 import pf.Server
 import pf.Stdout
+import http.Request
 import http.Response
 
 Context : {}
@@ -17,6 +20,29 @@ program = { init!, respond!, shutdown! }
 
 init! : () => Try({ config : Server.Config, context : Context }, [Exit(I64)])
 init! = || {
+	key : Aead.Key
+	key = Aead.Key.from_hex(Str.repeat("00", 32)) ? |_| Exit(17.I64)
+	associated_data = "sid".to_utf8()
+	plaintext = [0.U8, 255, 128]
+	sealed = key.seal!({ plaintext, associated_data }) ? |_| Exit(17.I64)
+	ciphertext = Aead.Ciphertext.from_base64(sealed.to_base64()) ? |_| Exit(17.I64)
+	if key.open!({ ciphertext, associated_data }) != Ok(plaintext) or key.open!({ ciphertext, associated_data: "other".to_utf8() }) != Err(InvalidCiphertext) {
+		return Err(Exit(18))
+	}
+	if key.seal!({ plaintext: List.repeat(0.U8, 12001), associated_data }).is_ok() {
+		return Err(Exit(21))
+	}
+	client : Http.Client
+	client = Http.public_https().with_timeout_millis(500).with_max_request_bytes(1).with_max_response_bytes(1024)
+	request = Request.from_method(GET).with_uri("https://127.0.0.1/test")
+	match client.send!(request) {
+		Err(InvalidDestination) => {}
+		_ => return Err(Exit(19))
+	}
+	match client.send!(request.with_body([1, 2])) {
+		Err(InvalidRequest) => {}
+		_ => return Err(Exit(22))
+	}
 	rp : WebAuthn.RelyingParty
 	rp = { origin: "https://reader.example.org", name: "Fixture" }
 	registration = WebAuthn.start_registration!(rp, "account", "reader", []) ? |_| Exit(11.I64)

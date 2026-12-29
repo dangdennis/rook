@@ -191,3 +191,83 @@ documentation. To refresh dependencies, update
 in the staged upstream directory, then copy it here. Run `cargo audit --file
 platforms/web/Cargo.lock` and rebuild and verify the package before changing
 the asset pins. The optional DBOS and Temporal overlays resolve separately.
+
+## Authenticated encryption
+
+`pf.Aead` uses AES-256-GCM from ring. Construct a key once from 32 random
+bytes with `Aead.Key.from_bytes` or from 64 hex digits with `Aead.Key.from_hex`.
+Keys and ciphertexts are opaque and redact their contents during inspection.
+
+```roc
+import pf.Aead
+
+key : Aead.Key
+key = Aead.Key.from_hex(hex)?
+associated_data = record_id.to_utf8()
+sealed = key.seal!({ plaintext: data, associated_data })?
+stored = sealed.to_base64()
+
+ciphertext = Aead.Ciphertext.from_base64(stored)?
+original = key.open!({ ciphertext, associated_data })?
+```
+
+The plaintext may contain any bytes up to 12,000 bytes. Associated data
+may contain up to 4,096 bytes. Choose a stable record-specific value and
+supply it again on read. The host generates a fresh nonce on each seal.
+`to_bytes()` returns the 12-byte nonce, ciphertext and 16-byte authentication
+tag in that order. `from_bytes` and `from_base64` check framing. Only
+`open!` verifies authenticity. A wrong key, changed data or wrong record
+ID gives `InvalidCiphertext`. Oversized effect inputs give `InputTooLarge`.
+A failed seal can return `Unavailable`.
+
+## Public HTTPS
+
+Choose the client by who controls the destination. Both use the same
+`http.Request` and `http.Response` types.
+
+| Destination | Call | Reason |
+| --- | --- | --- |
+| A service configured by your application | `Http.send!(request)` | Internal services may need private addresses |
+| A callback URL supplied by a subscriber | `Http.public_https().send!(request)` | The subscriber must never be able to reach the relay's private network |
+
+Validating a hostname in Roc is insufficient. DNS answers can change between
+validation and connection. The restricted client checks the addresses used
+by the connector itself. It supports buffered requests only.
+
+```roc
+import pf.Http
+import http.Request
+
+client : Http.Client
+client = Http.public_https()
+    .with_timeout_millis(3000)
+    .with_max_request_bytes(2048)
+    .with_max_response_bytes(1024)
+
+request = Request.from_method(POST)
+    .with_uri(url)
+    .add_header("Content-Type", "application/json")
+    .with_body(json.to_utf8())
+response = client.send!(request)?
+```
+
+The defaults are hard ceilings of eight seconds, 16 KiB of request body
+and 4 KiB of successful response body. A request timeout can shorten the
+client deadline. The host accepts HTTPS on port 443 with a DNS name. It
+checks every resolved address before dialing, rejects mixed public/private
+answers, verifies the original hostname using WebPKI roots, and never
+follows redirects or reuses connections. It permits GET, HEAD, POST, PUT,
+PATCH, DELETE and OPTIONS. Leave Host and transport framing to the client.
+
+A non-2xx response keeps its status and headers and skips the body, so a
+large error page cannot hide a 410. `Http.PublicError` distinguishes
+`InvalidDestination`, `InvalidRequest`, `Timeout`, `Transport` and
+`ResponseTooLarge`. Authorize the recipient separately before sending
+sensitive data. A public address alone proves no ownership.
+
+### Migration from the draft APIs
+
+Replace positional `Aead.seal!` and `Aead.open!` calls with the key methods
+above. Existing base64 envelopes keep their format. Replace
+`PublicHttps.post_json!` with the restricted client and set the JSON header
+explicitly. Ordinary `Http.send!` and streaming callers need no changes.

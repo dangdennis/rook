@@ -221,6 +221,8 @@ mod tests {
         ("hosted_env_is_windows", "returns a constant"),
         ("hosted_env_temp_dir", "reads process state"),
         ("hosted_env_var", "reads process state"),
+        ("hosted_aead_open_v1", "bounded in-memory authentication"),
+        ("hosted_aead_seal_v1", "bounded encryption with OS randomness"),
         ("hosted_random_bytes", "getrandom does not block once the kernel is seeded"),
         ("hosted_readiness_create", "reserves a slot in memory"),
         ("hosted_readiness_set", "sets a flag in memory"),

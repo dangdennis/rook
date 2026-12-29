@@ -57,16 +57,21 @@ request must pass, and `mise run doctor` says what is missing.
 includes its import URL and a complete example. See
 [Import one library by URL](docs/pages/packages.md#import-one-library-by-url).
 
-## Where things go
+## Where code belongs
 
-- [libraries/](libraries) holds the Rook packages that apps import.
-- [platforms/](platforms) holds Rook's native web platform and the durable workers.
-- [examples/](examples/README.md) holds the gallery apps, small examples, and the tutorial shop and workflow examples the manual walks through.
-- [docs/](docs) holds the manual and the contributor guides; [site/](site) the website.
-- [tests/](tests) and [benchmarks/](benchmarks) hold the framework's suites and measurements.
-- [tools/](tools) holds the [Roc app](tools/cli/main.roc), starter templates and repository build tasks.
+A web app and its platform compile into one executable. A webhook delivery
+shows how the layers work together.
 
-[Development guide and commands](docs/development.md)
+| Layer | Responsibility | Example |
+| --- | --- | --- |
+| [Application](examples/README.md) | Authorization, domain rules, persistence and retry decisions | Check the grant, queue the event and record the result |
+| [Roc libraries](libraries) | Reusable protocols, serialization and verification | [rook-webhook](libraries/rook-webhook) signs the payload and classifies the response |
+| [Roc platform modules](platforms/web/README.md) | Typed effects, opaque values, limits and errors | `Aead.Key` protects credentials and `Http.public_https()` selects a restricted client |
+| [Native host](platforms/web) | System I/O and security enforcement | Rust calls the encryption library, checks DNS answers and verifies TLS at connection time |
+
+[Zig build tools](tools) prepare, test and package the platform. They run at
+build time. See the [development guide](docs/development.md), [manual](docs),
+[site](site), [tests](tests) and [benchmarks](benchmarks).
 
 ## Status and license
 

@@ -8,7 +8,7 @@ whole app is tested in-process with `Testing`, database included.
 
 ```roc
 app [Context, program] {
-    pf: platform "https://github.com/dangdennis/rook/releases/download/rook-web-0.1-6969628/8ebn7wDj6rXGL2K5JKSVKrzzy1h5VNMAj94YECNjKfHu.tar.zst",
+    pf: platform "https://github.com/dangdennis/rook/releases/download/rook-web-0.1-cfa387f/AUKfpQLC1CmpNwnQKjJtKHzD6igpXhAKKEhWNC6K1R2y.tar.zst",
     rook: "../../libraries/rook/main.roc",
     serve: "../../libraries/rook-server/main.roc",
 }

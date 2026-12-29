@@ -95,3 +95,20 @@ expect {
 	handlers = [{ tool: { name: "echo", title: "Echo", description: "", input_schema: Object([]), read_only: True }, run!: |prefix, call| Done(String("${prefix}${call.tool()}")) }]
 	Mcp.tools(handlers).map(|t| t.name) == ["echo"]
 }
+
+expect answer(Mcp.receive(test_server, modern("events/list", "", ""))).0 == 404
+
+expect match Mcp.receive_with_events(test_server, modern("events/list", "", ""), True) {
+	Event(event) => event.method() == ListEvents and Mcp.event_result(event, Object([])).body_text().contains("\"resultType\":\"complete\"")
+	_ => False
+}
+
+expect match Mcp.receive_with_events(test_server, legacy("events/subscribe", ""), True) {
+	Event(event) => event.method() == Subscribe and Mcp.event_error(event, -32602, "Invalid params", "invalid_params").body_text().contains("\"reason\":\"invalid_params\"")
+	_ => False
+}
+
+expect match Mcp.receive_with_events(test_server, legacy("events/unsubscribe", ""), False) {
+	Reply(res) => res.body_text().contains("Method not found")
+	_ => False
+}

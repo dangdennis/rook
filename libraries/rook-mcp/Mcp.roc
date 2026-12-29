@@ -30,7 +30,7 @@ import RouteTool
 ## }
 ## ```
 ##
-## For tools of your own, use `receive` and `reply`, which leave authentication and
+## For tools of your own, use `server.receive` and `reply`, which leave authentication and
 ## scopes to you.
 Mcp :: [].{
 
@@ -39,7 +39,19 @@ Mcp :: [].{
 	Tool : { name : Str, title : Str, description : Str, input_schema : JsonValue, read_only : Bool }
 
 	## The server's identity, its guidance for the model and its tools.
-	Server : { name : Str, version : Str, instructions : Str, tools : List(Tool) }
+	Config : { name : Str, version : Str, instructions : Str, tools : List(Tool), events : [Enabled, Disabled] }
+
+	Server :: { config : Config }.{
+		receive : Server, Req -> Received
+		receive = |self, req| match decode(req) {
+			Reply(res) => Reply(res)
+			Request(data) => dispatch(self.config, data)
+		}
+	}
+
+	## Set events from the permissions of this authenticated caller.
+	server : Config -> Server
+	server = |config| Server.{ config: config }
 
 	versions : List(Str)
 	versions = [modern_version].concat(legacy_versions)
@@ -54,65 +66,36 @@ Mcp :: [].{
 		arguments = |call| call.arguments
 	}
 
-	Received : [Reply(Res), Call(Call)]
+	Received : [Reply(Res), Call(Call), Event(EventRequest)]
 
 	## A tool's output, or a message for the model. A failed tool is an answer, not a
 	## protocol error.
 	Outcome : [Done(JsonValue), Failed(Str)]
 
-	receive : Server, Req -> Received
-	receive = |server, req| {
-		if req.method_str() != "POST" {
-			return Reply(Res.method_not_allowed(["POST"]))
-		}
-		if req.header("Origin").is_ok() {
-			return Reply(Res.forbidden())
-		}
-		message = match JsonValue.parse(Str.from_utf8_lossy(req.body())) {
-			Ok(value) => value
-			Err(_) => return Reply(failure(400, Null, -32700, "Parse error"))
-		}
-		method = match field_str(message, "method") {
-			Ok(text) => text
-			Err(_) => return Reply(failure(400, Null, -32600, "Invalid request"))
-		}
-		if message.get("jsonrpc") != Ok(String("2.0")) {
-			return Reply(failure(400, Null, -32600, "Invalid request"))
-		}
-		id = match message.get("id") {
-			Ok(value) => value
-			Err(_) => return Reply(Res.new(202))
-		}
-		params = message.get("params") ?? Object([])
-		if method == "initialize" {
-			return Reply(initialize(server, id, params))
-		}
-		meta_version = field_str(params.get("_meta") ?? Null, "io.modelcontextprotocol/protocolVersion")
-		header_version = req.header("MCP-Protocol-Version")
-		match meta_version {
-			Ok(version) => {
-				if header_version != Ok(version) {
-					return Reply(mismatch(id, "MCP-Protocol-Version does not match the request's protocolVersion"))
-				}
-				if version != modern_version {
-					return Reply(unsupported(id, version))
-				}
-				if req.header("Mcp-Method") != Ok(method) {
-					return Reply(mismatch(id, "Mcp-Method does not match the request's method"))
-				}
-				if method == "tools/call" {
-					name = field_str(params, "name") ?? ""
-					if header_name(req) != Ok(name) {
-						return Reply(mismatch(id, "Mcp-Name does not match the request's tool name"))
-					}
-				}
-				dispatch(server, id, method, params, True)
-			}
-			Err(_) => match header_version {
-				Ok(version) if !legacy_versions.contains(version) => Reply(unsupported(id, version))
-				_ => dispatch(server, id, method, params, False)
-			}
-		}
+	EventMethod : [ListEvents, Subscribe, Unsubscribe]
+
+	EventRequest :: { id : JsonValue, method : EventMethod, params : JsonValue, modern : Bool }.{
+		method : EventRequest -> EventMethod
+		method = |event| event.method
+
+		params : EventRequest -> JsonValue
+		params = |event| event.params
+
+		respond : EventRequest, JsonValue -> Res
+		respond = |event, result| success(event.id, result, event.modern)
+
+		reject : EventRequest, { code : I64, message : Str, reason : Str } -> Res
+		reject = |event, { code, message, reason }| json(
+			if (event.modern and code == -32602) 400 else 200,
+			Object([
+				("jsonrpc", String("2.0")),
+				("id", event.id),
+				("error", Object([("code", Number(code.to_str())), ("message", String(message)), ("data", Object([("reason", String(reason))]))])),
+			]),
+		)
+
+		to_inspect : EventRequest -> Str
+		to_inspect = |_| "EventRequest(<redacted>)"
 	}
 
 	reply : Call, Outcome -> Res
@@ -211,12 +194,22 @@ Mcp :: [].{
 		## as usual.
 		serve! : Toolset(ctx, err), { request : Req, scopes : List(Scope), context : ctx } => Try(Res, err)
 		serve! = |set, { request, scopes: granted, context }| {
-			server = |offers| { name: set.about.name, version: set.about.version, instructions: set.about.instructions, tools: offers.map(|offer| offer.tool) }
-			match Mcp.receive(server(set.offers), request) {
-				Reply(_) => match Mcp.receive(server(set.offers.keep_if(|offer| holds(granted, offer.scopes))), request) {
-					Reply(res) => Ok(res)
-					Call(_) => Ok(Res.forbidden())
-				}
+			request_data = match decode(request) {
+				Reply(res) => return Ok(res)
+				Request(data) => data
+			}
+			# Filter discovery only. A call to a known tool without its scopes
+			# must still return the Bearer challenge below.
+			offers = if request_data.method == "tools/list" {
+				set.offers.keep_if(|offer| holds(granted, offer.scopes))
+			} else {
+				set.offers
+			}
+			{ name, version, instructions } = set.about
+			config = { name, version, instructions, events: Disabled, tools: offers.map(|offer| offer.tool) }
+			match dispatch(config, request_data) {
+				Event(_) => Ok(Res.forbidden())
+				Reply(res) => Ok(res)
 				Call(call) => match set.offers.find_first(|offer| offer.tool.name == call.tool) {
 					Ok(offer) if holds(granted, offer.scopes) => {
 						go! = offer.run!
@@ -262,6 +255,72 @@ outcome_of = |res| match RouteTool.read(res) {
 	Err(Refused(message)) => Failed(message)
 }
 
+Request : { id : JsonValue, method : Str, params : JsonValue, modern : Bool }
+
+decode : Req -> [Request(Request), Reply(Res)]
+decode = |req| {
+	if req.method_str() != "POST" {
+		return Reply(Res.method_not_allowed(["POST"]))
+	}
+	if req.header("Origin").is_ok() {
+		return Reply(Res.forbidden())
+	}
+	source = match Str.from_utf8(req.body()) {
+		Ok(body) => body
+		Err(_) => return Reply(failure(400, Null, -32700, "Parse error"))
+	}
+	fields = match JsonValue.parse(source) {
+		Ok(Object(items)) => items
+		Ok(_) => return Reply(failure(400, Null, -32600, "Invalid request"))
+		Err(_) => return Reply(failure(400, Null, -32700, "Parse error"))
+	}
+	message = Object(fields)
+	method = match field_str(message, "method") {
+		Ok(text) => text
+		Err(_) => return Reply(failure(400, Null, -32600, "Invalid request"))
+	}
+	if message.get("jsonrpc") != Ok(String("2.0")) {
+		return Reply(failure(400, Null, -32600, "Invalid request"))
+	}
+	# JsonValue.get treats null as missing. Only an absent id is a notification.
+	id = match fields.keep_if(|(key, _)| key == "id") {
+		[] => return Reply(Res.new(202))
+		[(_, String(str))] => String(str)
+		[(_, Number(num))] => Number(num)
+		_ => return Reply(failure(400, Null, -32600, "Invalid request"))
+	}
+	params = message.get("params") ?? Object([])
+	if method == "initialize" {
+		return Request({ id, method, params, modern: False })
+	}
+	meta_version = field_str(params.get("_meta") ?? Null, "io.modelcontextprotocol/protocolVersion")
+	header_version = req.header("MCP-Protocol-Version")
+	match meta_version {
+		Ok(version) => {
+			if header_version != Ok(version) {
+				return Reply(mismatch(id, "MCP-Protocol-Version does not match the request's protocolVersion"))
+			}
+			if version != modern_version {
+				return Reply(unsupported(id, version))
+			}
+			if req.header("Mcp-Method") != Ok(method) {
+				return Reply(mismatch(id, "Mcp-Method does not match the request's method"))
+			}
+			if method == "tools/call" {
+				name = field_str(params, "name") ?? ""
+				if header_name(req) != Ok(name) {
+					return Reply(mismatch(id, "Mcp-Name does not match the request's tool name"))
+				}
+			}
+			Request({ id, method, params, modern: True })
+		}
+		Err(_) => match header_version {
+			Ok(version) if !legacy_versions.contains(version) => Reply(unsupported(id, version))
+			_ => Request({ id, method, params, modern: False })
+		}
+	}
+}
+
 modern_version = "2026-07-28"
 
 field_str : JsonValue, Str -> Try(Str, [Missing])
@@ -272,9 +331,13 @@ field_str = |value, name| match value.get(name) {
 
 legacy_versions = ["2025-11-25", "2025-06-18", "2025-03-26"]
 
-dispatch : Mcp.Server, JsonValue, Str, JsonValue, Bool -> Mcp.Received
-dispatch = |server, id, method, params, modern|
+dispatch : Mcp.Config, Request -> Mcp.Received
+dispatch = |server, { id, method, params, modern }|
 	match method {
+		"initialize" => Reply(initialize(server, id, params))
+		"events/list" if server.events == Enabled => Event(Mcp.EventRequest.{ id, method: ListEvents, params, modern })
+		"events/subscribe" if server.events == Enabled => Event(Mcp.EventRequest.{ id, method: Subscribe, params, modern })
+		"events/unsubscribe" if server.events == Enabled => Event(Mcp.EventRequest.{ id, method: Unsubscribe, params, modern })
 		"ping" => Reply(success(id, Object([]), modern))
 		"server/discover" if modern => Reply(success(id, discover(server), modern))
 		"tools/list" => Reply(success(id, Object([("tools", Array(server.tools.map(tool_json)))]), modern))
@@ -293,23 +356,29 @@ dispatch = |server, id, method, params, modern|
 		_ => Reply(failure(if (modern) 404 else 200, id, -32601, "Method not found"))
 	}
 
-initialize : Mcp.Server, JsonValue, JsonValue -> Res
+capabilities : JsonValue, Bool -> JsonValue
+capabilities = |tools, events| if (events) Object([("events", Object([])), ("tools", tools)]) else Object([("tools", tools)])
+
+expect capabilities(Object([]), False).get("events").is_err()
+expect capabilities(Object([]), True).get("events") == Ok(Object([]))
+
+initialize : Mcp.Config, JsonValue, JsonValue -> Res
 initialize = |server, id, params| {
 	requested = field_str(params, "protocolVersion") ?? ""
 	version = if (legacy_versions.contains(requested)) requested else (legacy_versions.first() ?? "")
 	result = Object([
 		("protocolVersion", String(version)),
-		("capabilities", Object([("tools", Object([("listChanged", Bool(False))]))])),
+		("capabilities", capabilities(Object([("listChanged", Bool(False))]), server.events == Enabled)),
 		("serverInfo", Object([("name", String(server.name)), ("version", String(server.version))])),
 		("instructions", String(server.instructions)),
 	])
 	success(id, result, False)
 }
 
-discover : Mcp.Server -> JsonValue
+discover : Mcp.Config -> JsonValue
 discover = |server| Object([
 	("supportedVersions", Array(Mcp.versions.map(|version| String(version)))),
-	("capabilities", Object([("tools", Object([]))])),
+	("capabilities", capabilities(Object([]), server.events == Enabled)),
 	("_meta", Object([("io.modelcontextprotocol/serverInfo", Object([("name", String(server.name)), ("version", String(server.version))]))])),
 	("instructions", String(server.instructions)),
 ])

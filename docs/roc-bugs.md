@@ -5,7 +5,7 @@ Rook has met, with a small example where one helps, the workaround in this
 repository, and the test that shows the bug if the workaround goes. On
 2026-12-08 every item was checked against the nightly
 `nightly-2026-12-06-c26ff89`; the status column of the summary is from that
-check, except item 21.
+check, except items 21 and 22.
 
 When a compiler release fixes an item, remove its workaround, run the test
 named for it, and delete the item here. Add new items as you meet them.
@@ -33,8 +33,19 @@ named for it, and delete the item here. Add new items as you meet them.
 | 19. `roc test` traps on rook-auth-postgres | Not tested (no small repro) |
 | 20. `boxy_lowering` segfault on a passed-on parameter record | Not tested (no small repro) |
 | 21. `boxy_lowering` trap on an early `return` in a route's closure | Present on nightly-2026-12-26 |
+| 22. Invalid method receiver can survive checking | Present on nightly-2026-12-26 |
 
 ## Wrong code: the program builds, then misbehaves
+
+### 22. An invalid method receiver can survive checking
+
+In [the platform consumer](../platforms/web/package/consumer.roc), replace
+the key declaration and constructor with just `key = "not a key"` and keep
+the `key.seal!(...)` call. On Linux x86-64, `roc check` and
+`roc build --no-cache --opt=dev` both reported success. Running the result
+stopped with a Roc runtime error. Keeping the explicit `key : Aead.Key`
+annotation makes the checker reject the string. Use the annotation or call
+`Aead.Key.seal!(key, ...)` at a boundary where the receiver could be ambiguous.
 
 ### 1. `?` on a stored single-tag error union crashes the server
 

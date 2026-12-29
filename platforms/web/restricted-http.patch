@@ -1,0 +1,55 @@
+--- a/platform/Http.roc
++++ b/platform/Http.roc
+@@ -1,4 +1,5 @@
+ import Host
++import PublicClient
+ import InternalHttp
+ import Url
+ import http.Request
+@@ -12,4 +13,12 @@
+ ## See the [host runtime behavior](https://github.com/roc-lang/basic-webserver#host-runtime-behavior)
+ ## for HTTP protocol, TLS trust-store, and timeout details.
+ Http :: [].{
++	## A buffered client for untrusted public URLs. The host enforces HTTPS,
++	## public DNS answers, no redirects and hard ceilings on every request.
++	## Non-success responses retain status and headers and discard the body.
++	Client : PublicClient
++	PublicError : PublicClient.Error
++
++	public_https : () -> Client
++	public_https = || PublicClient.new()
+
+--- a/src/http.rs
++++ b/src/http.rs
+@@ -329,6 +329,16 @@
+     client: &OutboundClient,
+     max_response_bytes: u64,
+ ) -> Result<InternalResponse, TransportError> {
++    buffered_exchange(request, endpoint, client, max_response_bytes, false).await
++}
++
++async fn buffered_exchange(
++    request: hyper::Request<OutboundBody>,
++    endpoint: Endpoint,
++    client: &OutboundClient,
++    max_response_bytes: u64,
++    success_body_only: bool,
++) -> Result<InternalResponse, TransportError> {
+     use http_body_util::BodyExt;
+
+     let mut response = client
+@@ -337,6 +347,14 @@
+         .map_err(|error| classify_client_error(&error, &endpoint))?;
+     let status = response.status().as_u16();
+     let headers = response_headers_to_strings(response.headers())?;
++    // Preserve a permanent rejection (for example 410) even on a large error page.
++    if success_body_only && !response.status().is_success() {
++        return Ok(InternalResponse {
++            status,
++            headers,
++            body: bytes::Bytes::new(),
++        });
++    }
+     if let Some(content_length) = response.body().size_hint().exact() {
+         if content_length > max_response_bytes {
+             return Err(TransportError::ResponseTooLarge {

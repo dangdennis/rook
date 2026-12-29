@@ -68,7 +68,7 @@ const upstream_tree = "795494426689bfc053c8d89ef29193c56259c755";
 
 /// Rook's patches to upstream files, in platforms/web. They apply in this
 /// order, before the overlays.
-const patches = [_][]const u8{ "security-dependencies.patch", "mimalloc.patch", "sqlite-preserve.patch", "request-deadlines.patch", "crash-drain.patch", "outbound-http-streaming.patch", "sigpipe.patch", "empty-body.patch", "pipeline-flush.patch", "inline-handlers.patch", "http1-body-progress.patch", "inline-return.patch", "file-nosniff.patch" };
+const patches = [_][]const u8{ "security-dependencies.patch", "mimalloc.patch", "sqlite-preserve.patch", "request-deadlines.patch", "crash-drain.patch", "outbound-http-streaming.patch", "sigpipe.patch", "empty-body.patch", "pipeline-flush.patch", "inline-handlers.patch", "http1-body-progress.patch", "inline-return.patch", "file-nosniff.patch", "restricted-http.patch" };
 
 /// Directories a replaced stage keeps: Cargo's builds and the stage's own
 /// compiler, package cache and Zig cache.
@@ -96,6 +96,11 @@ const base: Overlay = .{
         .{ .from = "platforms/web/webauthn.rs", .to = "src/webauthn.rs" },
         .{ .from = "platforms/web/password.rs", .to = "src/password.rs" },
         .{ .from = "platforms/web/Random.roc", .to = "platform/Random.roc" },
+        .{ .from = "platforms/web/Aead.roc", .to = "platform/Aead.roc" },
+        .{ .from = "platforms/web/PublicClient.roc", .to = "platform/PublicClient.roc" },
+        .{ .from = "libraries/rook/Codec.roc", .to = "platform/Codec.roc" },
+        .{ .from = "platforms/web/aead.rs", .to = "src/aead.rs" },
+        .{ .from = "platforms/web/public_https.rs", .to = "src/public_https.rs" },
         .{ .from = "platforms/web/random.rs", .to = "src/random.rs" },
     },
     .edits = &.{
@@ -103,12 +108,13 @@ const base: Overlay = .{
         .{ .file = "Cargo.toml", .old = "serde_json = \"=1.0.140\"", .new = "serde_json = \"=1.0.157\"" },
         .{ .file = "Cargo.toml", .old = "[dependencies]\n", .new = "[dependencies]\nwebauthn-rs = { version = \"=0.5.4\", features = [\"conditional-ui\", \"danger-allow-state-serialisation\", \"danger-credential-internals\"] }\nopenssl = { version = \"0.10\", features = [\"vendored\"] }\nbase64 = \"0.22\"\nargon2 = { version = \"=0.5.3\", features = [\"zeroize\"] }\ntokio-postgres = \"=0.7.18\"\ntokio-postgres-rustls = { version = \"=0.14.0\", default-features = false, features = [\"ring\"] }\n" },
         .{ .file = "src/lib.rs", .old = "mod compression;\n", .new = "mod compression;\nmod crash;\nmod inline;\n" },
-        .{ .file = "src/lib.rs", .old = "mod path;\n", .new = "mod path;\nmod webauthn;\nmod password;\nmod postgres;\nmod random;\n" },
+        .{ .file = "src/http.rs", .old = "struct OutboundHttp {", .new = "#[path = \"public_https.rs\"]\nmod public_https;\n\nstruct OutboundHttp {" },
+        .{ .file = "src/lib.rs", .old = "mod path;\n", .new = "mod path;\nmod webauthn;\nmod password;\nmod postgres;\nmod random;\nmod aead;\n" },
         .{ .file = "src/lib.rs", .old = "    let live_resources = sqlite::active_resources()", .new = "    postgres::shutdown();\n    let live_resources = sqlite::active_resources()" },
-        .{ .file = "platform/Host.roc", .old = "\ttcp_connect! :", .new = "\twebauthn! : Str => Str\n\n\tpassword_hash! : Str => Str\n\n\tpassword_verify! : Str, Str => Str\n\n\trandom_bytes! : U64 => List(U8)\n\n\ttcp_connect! :" },
-        .{ .file = "platform/main.roc", .old = "\t\tPath,\n", .new = "\t\tPath,\n\t\tWebAuthn,\n\t\tPassword,\n\t\tPg,\n\t\tRandom,\n" },
-        .{ .file = "platform/main.roc", .old = "\t\t\"hosted_tcp_connect\":", .new = "\t\t\"hosted_webauthn\": Host.webauthn!,\n\t\t\"hosted_password_hash\": Host.password_hash!,\n\t\t\"hosted_password_verify\": Host.password_verify!,\n\t\t\"hosted_pg_run\": Pg.run!,\n\t\t\"hosted_random_bytes\": Host.random_bytes!,\n\t\t\"hosted_tcp_connect\":" },
-        .{ .file = "platform/main.roc", .old = "import Path\n", .new = "import Path\nimport WebAuthn\nimport Password\nimport Pg\nimport Random\n" },
+        .{ .file = "platform/Host.roc", .old = "\ttcp_connect! :", .new = "\twebauthn! : Str => Str\n\n\tpassword_hash! : Str => Str\n\n\tpassword_verify! : Str, Str => Str\n\n\trandom_bytes! : U64 => List(U8)\n\n\taead_seal! : { key : List(U8), associated_data : List(U8), plaintext : List(U8) } => Try(List(U8), [InputTooLarge, Unavailable])\n\taead_open! : { key : List(U8), associated_data : List(U8), ciphertext : List(U8) } => Try(List(U8), [InputTooLarge, InvalidCiphertext])\n\thttp_public_https! : InternalHttp.OutboundRequestToHost => Try(InternalHttp.OutboundResponseFromHost, [InvalidDestination, InvalidRequest, Timeout, Transport, ResponseTooLarge])\n\n\ttcp_connect! :" },
+        .{ .file = "platform/main.roc", .old = "\t\tPath,\n", .new = "\t\tPath,\n\t\tWebAuthn,\n\t\tPassword,\n\t\tPg,\n\t\tRandom,\n\t\tAead,\n" },
+        .{ .file = "platform/main.roc", .old = "\t\t\"hosted_tcp_connect\":", .new = "\t\t\"hosted_webauthn\": Host.webauthn!,\n\t\t\"hosted_password_hash\": Host.password_hash!,\n\t\t\"hosted_password_verify\": Host.password_verify!,\n\t\t\"hosted_pg_run\": Pg.run!,\n\t\t\"hosted_random_bytes\": Host.random_bytes!,\n\t\t\"hosted_aead_seal_v1\": Host.aead_seal!,\n\t\t\"hosted_aead_open_v1\": Host.aead_open!,\n\t\t\"hosted_http_public_https_v1\": Host.http_public_https!,\n\t\t\"hosted_tcp_connect\":" },
+        .{ .file = "platform/main.roc", .old = "import Path\n", .new = "import Path\nimport WebAuthn\nimport Password\nimport Pg\nimport Random\nimport Aead\n" },
         // Upstream's access log keeps a lock on standard error. Then all
         // other writes to standard error stop, for example Rook's 5xx
         // reports. These edits lock standard error for each line only.
@@ -178,7 +184,7 @@ const temporal: Overlay = .{
 };
 
 /// The Rust unit tests prepare runs: every variant's, then the Temporal ones.
-const rust_tests = [_][]const u8{ "webauthn::tests", "password::tests", "postgres::tests", "random::tests", "background::tests", "sqlite::tests::preserve_keeps_existing_journal_mode_on_every_connection", "server_transport::tests", "http_server::tests::only_parser_confirmed_empty_http1_bodies_skip_the_pump", "request_body::tests", "http::tests", "crash::tests", "sigpipe_tests", "inline::tests", "roc_executor::tests", "shutdown::tests" };
+const rust_tests = [_][]const u8{ "webauthn::tests", "password::tests", "postgres::tests", "random::tests", "aead::tests", "public_https::tests", "background::tests", "sqlite::tests::preserve_keeps_existing_journal_mode_on_every_connection", "server_transport::tests", "http_server::tests::only_parser_confirmed_empty_http1_bodies_skip_the_pump", "request_body::tests", "http::tests", "crash::tests", "sigpipe_tests", "inline::tests", "roc_executor::tests", "shutdown::tests" };
 
 /// `zig build repo -- web-toolchain`.
 pub fn toolchain(repo: Repo) void {
@@ -731,7 +737,7 @@ test "every overlay's edits apply once, in order, to their anchors" {
         try files.put(arena, edit.file, try replaceOnce(arena, text, edit.old, edit.new));
     };
     try std.testing.expectEqualStrings(
-        "mod compression;\nmod crash;\nmod inline;\nmod dbos_client;\nmod path;\nmod temporal_codec;\nmod temporal_transport;\nmod webauthn;\nmod password;\nmod postgres;\nmod random;\nfn f() {\n    postgres::shutdown();\n    dbos_client::shutdown();\n    temporal_transport::shutdown();\n    let live_resources = sqlite::active_resources();\n}\n",
+        "mod compression;\nmod crash;\nmod inline;\nmod dbos_client;\nmod path;\nmod temporal_codec;\nmod temporal_transport;\nmod webauthn;\nmod password;\nmod postgres;\nmod random;\nmod aead;\nfn f() {\n    postgres::shutdown();\n    dbos_client::shutdown();\n    temporal_transport::shutdown();\n    let live_resources = sqlite::active_resources();\n}\n",
         files.get("src/lib.rs").?,
     );
 }

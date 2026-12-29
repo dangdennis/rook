@@ -1,6 +1,8 @@
 import Destination
 import pf.Aead
-import pf.PublicHttps
+import pf.Http
+import http.Request
+import http.Response
 import pf.Random
 import pf.UnixTime
 import rook.Codec
@@ -8,16 +10,14 @@ import rook.JsonValue
 
 ## Signed Standard Webhooks. The key belongs to the deployment. Each
 ## subscriber supplies its own signing secret during registration.
-Webhook :: { encryption_key : Str }.{
+Webhook :: { encryption_key : Aead.Key }.{
 	to_inspect : Webhook -> Str
 	to_inspect = |_| "Webhook(<redacted>)"
 
 	new : { encryption_key : Str } -> Try(Webhook, [InvalidConfig])
 	new = |{ encryption_key }| {
-		if encryption_key.count_utf8_bytes() != 64 or Codec.hex_decode(encryption_key).is_err() {
-			return Err(InvalidConfig)
-		}
-		Ok({ encryption_key: encryption_key })
+		key = Aead.Key.from_hex(encryption_key) ? |_| InvalidConfig
+		Ok({ encryption_key: key })
 	}
 
 	Error : [InvalidDestination, InvalidRequest, Timeout, Transport, ResponseTooLarge, InvalidCredentials, Unavailable, ChallengeFailed]
@@ -44,7 +44,7 @@ Webhook :: { encryption_key : Str }.{
 	deliver! = |self, { subscription_id, destination, event_id, payload }| {
 		config = restore!(self, subscription_id, destination)?
 		response = send!(config, subscription_id, event_id, payload.to_str())?
-		Ok(classify(response.status))
+		Ok(classify(response.status()))
 	}
 }
 
@@ -60,7 +60,8 @@ rotate = |old, secret, now| {
 
 restore! : Webhook, Str, Destination => Try(Credentials, Webhook.Error)
 restore! = |client, sid, destination| {
-	text = Aead.open!(client.encryption_key, sid, destination.to_storage()) ? |_| InvalidCredentials
+	bytes = client.encryption_key.open!({ ciphertext: destination.ciphertext(), associated_data: sid.to_utf8() }) ? |_| InvalidCredentials
+	text = Str.from_utf8(bytes) ? |_| InvalidCredentials
 	decode_credentials(text)
 }
 
@@ -95,11 +96,12 @@ verify! = |client, sid, config| {
 	body = Json.to_str({ type: "verification", challenge })
 	# Prove ownership using just the new key. Dual signatures are for deliveries.
 	result = send!({ ..config, previous: "", until: 0 }, sid, event, body)?
-	if result.status < 200 or result.status >= 300 or !echoed(result.body, challenge) {
+	reply = Str.from_utf8(result.body()) ? |_| ChallengeFailed
+	if result.status() < 200 or result.status() >= 300 or !echoed(reply, challenge) {
 		return Err(ChallengeFailed)
 	}
-	sealed = Aead.seal!(client.encryption_key, sid, Json.to_str(config)) ? |_| Unavailable
-	Destination.from_storage(sealed).map_err(|_| Unavailable)
+	sealed = client.encryption_key.seal!({ plaintext: Json.to_str(config).to_utf8(), associated_data: sid.to_utf8() }) ? |_| Unavailable
+	Destination.from_ciphertext(sealed).map_err(|_| Unavailable)
 }
 
 echoed : Str, Str -> Bool
@@ -125,7 +127,7 @@ identifier : Str -> Bool
 identifier = |text| !text.is_empty() and text.count_utf8_bytes() <= 256 and text.to_utf8().all(|c|
 	(c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '-' or c == '_')
 
-send! : Credentials, Str, Str, Str => Try(PublicHttps.Response, Webhook.Error)
+send! : Credentials, Str, Str, Str => Try(Response, Webhook.Error)
 send! = |config, sid, event, body| {
 	if !identifier(sid) or !identifier(event) or body.count_utf8_bytes() > 16384 {
 		return Err(InvalidRequest)
@@ -140,13 +142,24 @@ send! = |config, sid, event, body| {
 	} else {
 		current
 	}
-	headers = [
-		{ name: "webhook-id", value: event },
-		{ name: "webhook-timestamp", value: stamp },
-		{ name: "webhook-signature", value: signed },
-		{ name: "X-MCP-Subscription-Id", value: sid },
-	]
-	Ok(PublicHttps.post_json!({ url: config.url, body, headers })?)
+	request = Request.from_method(POST)
+		.with_uri(config.url)
+		.add_header("Content-Type", "application/json")
+		.add_header("webhook-id", event)
+		.add_header("webhook-timestamp", stamp)
+		.add_header("webhook-signature", signed)
+		.add_header("X-MCP-Subscription-Id", sid)
+		.with_body(body.to_utf8())
+	# The platform returns a closed error union. Translate it at the boundary.
+	Http.public_https().send!(request).map_err(
+		|err| match err {
+			InvalidDestination => InvalidDestination
+			InvalidRequest => InvalidRequest
+			Timeout => Timeout
+			Transport => Transport
+			ResponseTooLarge => ResponseTooLarge
+		},
+	)
 }
 
 classify : U16 -> Webhook.Delivery
@@ -158,6 +171,10 @@ classify = |status| match status {
 	_ => Rejected(status)
 }
 
+expect Aead.Key.from_bytes([0]).is_err()
+expect Aead.Key.from_hex(Str.repeat("gg", 32)).is_err()
+expect Aead.Ciphertext.from_bytes(List.repeat(0, 27)).is_err()
+expect Aead.Ciphertext.from_bytes(List.repeat(0, 28)).is_ok()
 expect Webhook.new({ encryption_key: "short" }).is_err()
 expect Destination.from_storage("https://example.org").is_err()
 expect Destination.from_storage("AAAA").is_err()

@@ -43,7 +43,10 @@ Mcp :: [].{
 
 	Server :: { config : Config }.{
 		receive : Server, Req -> Received
-		receive = |self, req| decode(self.config, req)
+		receive = |self, req| match decode(req) {
+			Reply(res) => Reply(res)
+			Request(data) => dispatch(self.config, data)
+		}
 	}
 
 	## Set events from the permissions of this authenticated caller.
@@ -191,14 +194,22 @@ Mcp :: [].{
 		## as usual.
 		serve! : Toolset(ctx, err), { request : Req, scopes : List(Scope), context : ctx } => Try(Res, err)
 		serve! = |set, { request, scopes: granted, context }| {
-			configured = |offers| Mcp.server({ events: Disabled, name: set.about.name, version: set.about.version, instructions: set.about.instructions, tools: offers.map(|offer| offer.tool) })
-			match configured(set.offers).receive(request) {
+			request_data = match decode(request) {
+				Reply(res) => return Ok(res)
+				Request(data) => data
+			}
+			# Filter discovery only. A call to a known tool without its scopes
+			# must still return the Bearer challenge below.
+			offers = if request_data.method == "tools/list" {
+				set.offers.keep_if(|offer| holds(granted, offer.scopes))
+			} else {
+				set.offers
+			}
+			{ name, version, instructions } = set.about
+			config = { name, version, instructions, events: Disabled, tools: offers.map(|offer| offer.tool) }
+			match dispatch(config, request_data) {
 				Event(_) => Ok(Res.forbidden())
-				Reply(_) => match configured(set.offers.keep_if(|offer| holds(granted, offer.scopes))).receive(request) {
-					Event(_) => Ok(Res.forbidden())
-					Reply(res) => Ok(res)
-					Call(_) => Ok(Res.forbidden())
-				}
+				Reply(res) => Ok(res)
 				Call(call) => match set.offers.find_first(|offer| offer.tool.name == call.tool) {
 					Ok(offer) if holds(granted, offer.scopes) => {
 						go! = offer.run!
@@ -244,9 +255,10 @@ outcome_of = |res| match RouteTool.read(res) {
 	Err(Refused(message)) => Failed(message)
 }
 
-decode : Mcp.Config, Req -> Mcp.Received
-decode = |self, req| {
-	events = self.events == Enabled
+Request : { id : JsonValue, method : Str, params : JsonValue, modern : Bool }
+
+decode : Req -> [Request(Request), Reply(Res)]
+decode = |req| {
 	if req.method_str() != "POST" {
 		return Reply(Res.method_not_allowed(["POST"]))
 	}
@@ -270,7 +282,7 @@ decode = |self, req| {
 	}
 	params = message.get("params") ?? Object([])
 	if method == "initialize" {
-		return Reply(initialize(self, id, params, events))
+		return Request({ id, method, params, modern: False })
 	}
 	meta_version = field_str(params.get("_meta") ?? Null, "io.modelcontextprotocol/protocolVersion")
 	header_version = req.header("MCP-Protocol-Version")
@@ -291,11 +303,11 @@ decode = |self, req| {
 					return Reply(mismatch(id, "Mcp-Name does not match the request's tool name"))
 				}
 			}
-			dispatch(self, id, method, params, True, events)
+			Request({ id, method, params, modern: True })
 		}
 		Err(_) => match header_version {
 			Ok(version) if !legacy_versions.contains(version) => Reply(unsupported(id, version))
-			_ => dispatch(self, id, method, params, False, events)
+			_ => Request({ id, method, params, modern: False })
 		}
 	}
 }
@@ -310,14 +322,15 @@ field_str = |value, name| match value.get(name) {
 
 legacy_versions = ["2025-11-25", "2025-06-18", "2025-03-26"]
 
-dispatch : Mcp.Config, JsonValue, Str, JsonValue, Bool, Bool -> Mcp.Received
-dispatch = |server, id, method, params, modern, events|
+dispatch : Mcp.Config, Request -> Mcp.Received
+dispatch = |server, { id, method, params, modern }|
 	match method {
-		"events/list" if events => Event(Mcp.EventRequest.{ id, method: ListEvents, params, modern })
-		"events/subscribe" if events => Event(Mcp.EventRequest.{ id, method: Subscribe, params, modern })
-		"events/unsubscribe" if events => Event(Mcp.EventRequest.{ id, method: Unsubscribe, params, modern })
+		"initialize" => Reply(initialize(server, id, params))
+		"events/list" if server.events == Enabled => Event(Mcp.EventRequest.{ id, method: ListEvents, params, modern })
+		"events/subscribe" if server.events == Enabled => Event(Mcp.EventRequest.{ id, method: Subscribe, params, modern })
+		"events/unsubscribe" if server.events == Enabled => Event(Mcp.EventRequest.{ id, method: Unsubscribe, params, modern })
 		"ping" => Reply(success(id, Object([]), modern))
-		"server/discover" if modern => Reply(success(id, discover(server, events), modern))
+		"server/discover" if modern => Reply(success(id, discover(server), modern))
 		"tools/list" => Reply(success(id, Object([("tools", Array(server.tools.map(tool_json)))]), modern))
 		"tools/call" => {
 			name = field_str(params, "name") ?? ""
@@ -340,23 +353,23 @@ capabilities = |tools, events| if (events) Object([("events", Object([])), ("too
 expect capabilities(Object([]), False).get("events").is_err()
 expect capabilities(Object([]), True).get("events") == Ok(Object([]))
 
-initialize : Mcp.Config, JsonValue, JsonValue, Bool -> Res
-initialize = |server, id, params, events| {
+initialize : Mcp.Config, JsonValue, JsonValue -> Res
+initialize = |server, id, params| {
 	requested = field_str(params, "protocolVersion") ?? ""
 	version = if (legacy_versions.contains(requested)) requested else (legacy_versions.first() ?? "")
 	result = Object([
 		("protocolVersion", String(version)),
-		("capabilities", capabilities(Object([("listChanged", Bool(False))]), events)),
+		("capabilities", capabilities(Object([("listChanged", Bool(False))]), server.events == Enabled)),
 		("serverInfo", Object([("name", String(server.name)), ("version", String(server.version))])),
 		("instructions", String(server.instructions)),
 	])
 	success(id, result, False)
 }
 
-discover : Mcp.Config, Bool -> JsonValue
-discover = |server, events| Object([
+discover : Mcp.Config -> JsonValue
+discover = |server| Object([
 	("supportedVersions", Array(Mcp.versions.map(|version| String(version)))),
-	("capabilities", capabilities(Object([]), events)),
+	("capabilities", capabilities(Object([]), server.events == Enabled)),
 	("_meta", Object([("io.modelcontextprotocol/serverInfo", Object([("name", String(server.name)), ("version", String(server.version))]))])),
 	("instructions", String(server.instructions)),
 ])

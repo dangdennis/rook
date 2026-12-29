@@ -1,7 +1,7 @@
 # Rook releases
 
 [Install Rook](pages/quickstart.md) with the compiler in [`.roc-version`](../.roc-version).
-Each [GitHub release](https://github.com/dangdennis/rook/releases) provides
+Each [CLI release](https://github.com/dangdennis/rook/releases) provides
 a complete `roc install` command. Roc verifies the content hash, compiles the app
 on Basic CLI and keeps it in the installation directory for that compiler.
 
@@ -49,6 +49,14 @@ fixes. Keep applied database migrations unchanged.
    conflict or changed archive requires a fresh version. Keep failed candidates
    marked as prereleases and keep Latest on a working release.
 
+## Web package candidates
+
+On Linux x86-64 run `mise run setup` then `mise exec -- tools/web-packages.sh` from a committed checkout. It builds eight candidate packages for the existing 0.3.0 core and platform. It also tests and cross-compiles the native webhook worker. It publishes nothing.
+
+The compiler checks every platform target while bundling even when the platform is a URL dependency. This build limits a temporary copy of its manifest to the shipped hosts. It then unbundles and tests each archive with the original platform. No modified platform files ship to consumers.
+
+Inspect `zig-out/web-packages/urls` for the exact assets in dependency order. Roc requires a separate version URL per library. The proposed `PACKAGE-0.3.1` tags are independent of the CLI. For a reviewed release attach only the archive named on each line to its matching tag, plus `rook-webhook-linux-x64.tar.gz` and `SHA256SUMS` to the webhook release. Preserve existing tags. Verify a consumer with empty caches before updating downstream pins.
+
 ## Packages
 
 | Supported | Preview |
@@ -56,7 +64,7 @@ fixes. Keep applied database migrations unchanged.
 | `rook`, `rook-server`, `rook-log` | `rook-dbos`, `rook-temporal`, `rook-worker` |
 | `rook-sql`, `rook-jobs` | `rook-mail`, `rook-trace` |
 | `rook-auth`, `rook-auth-sqlite`, `rook-auth-postgres` | `rook-mcp`, `llm`, `stripe` |
-| `rook-s3` | |
+| `rook-s3` | `rook-webhook` |
 
 A preview package is not covered by the release, even where it can be
 downloaded, and release notes may leave out its changes. To move one into a release,

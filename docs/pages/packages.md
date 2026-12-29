@@ -20,10 +20,11 @@ Find the library you need and what to read next. A typical server starts with `r
 | [`stripe`](../../libraries/stripe/README.md) | Stripe's API: customers, Checkout, charges, disputes, Connect and webhooks |
 | [`rook-s3`](../../libraries/rook-s3/README.md) | S3-compatible storage and signed URLs |
 | [`rook-mcp`](../../libraries/rook-mcp/README.md) | Turning typed routes into tools for agents, over the Model Context Protocol. See [Let agents use your app](agents.md) |
+| [`rook-webhook`](../../libraries/rook-webhook/README.md) | Verifying destinations and sending signed HTTPS callbacks with a bounded native worker |
 | [`rook-temporal`](temporal.md) | A Temporal workflow client or worker |
 | [`rook-dbos`](dbos.md) | DBOS workflow submissions and messages through PostgreSQL, including atomic submission alongside an application write |
 
-`rook-mail`, `rook-trace`, `rook-mcp`, `rook-temporal`, `rook-dbos`, `llm` and `stripe` are previews. They work from a checkout, but a release makes no promises about them. See [Releases and versions](../releases.md).
+`rook-mail`, `rook-trace`, `rook-mcp`, `rook-webhook`, `rook-temporal`, `rook-dbos`, `llm` and `stripe` are previews. They work from a checkout, but a release makes no promises about them. See [Releases and versions](../releases.md).
 
 ## Import one library by URL
 
@@ -42,7 +43,11 @@ The filename contains a hash of the archive contents. Roc verifies it before loa
 
 Take every Rook URL in an app from the same version, so that they share one `rook`. With two versions, a `rook.Io` from one is a different type from a `rook.Io` of the other. Generated apps use the local libraries in `vendor/rook`. Keep those imports together so the app and its server share a single `rook` package.
 
-For packages that use the web platform or link native code, start with the [matching source tree](https://github.com/dangdennis/rook/tree/v0.3.0/libraries).
+## Web package candidates
+
+The [web package build](../releases.md#web-package-candidates) prepares URL imports for `rook-server`, `rook-sql`, `rook-auth`, both auth storage adapters, `rook-jobs`, `rook-webhook` and the event-capable `rook-mcp`. These candidates share the published 0.3.0 core and web platform. Use the import URLs in the package release notes once published. Until then use the source checkout.
+
+For signed callbacks install the matching native worker and supply its absolute path. [Rook Webhook](../../libraries/rook-webhook/README.md) shows how to verify, store and restore a destination. [MCP Events](../../libraries/rook-mcp/README.md#opt-in-mcp-events) is optional and independent of delivery.
 
 ## Platforms
 

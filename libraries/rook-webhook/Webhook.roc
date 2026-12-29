@@ -16,6 +16,7 @@ Webhook :: { encryption_key : Aead.Key }.{
 
 	new : { encryption_key : Str } -> Try(Webhook, [InvalidConfig])
 	new = |{ encryption_key }| {
+		key : Aead.Key
 		key = Aead.Key.from_hex(encryption_key) ? |_| InvalidConfig
 		Ok({ encryption_key: key })
 	}

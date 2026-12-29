@@ -201,6 +201,7 @@ Keys and ciphertexts are opaque and redact their contents during inspection.
 ```roc
 import pf.Aead
 
+key : Aead.Key
 key = Aead.Key.from_hex(hex)?
 associated_data = record_id.to_utf8()
 sealed = key.seal!({ plaintext: data, associated_data })?
@@ -237,6 +238,7 @@ by the connector itself. It supports buffered requests only.
 import pf.Http
 import http.Request
 
+client : Http.Client
 client = Http.public_https()
     .with_timeout_millis(3000)
     .with_max_request_bytes(2048)

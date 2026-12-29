@@ -183,7 +183,11 @@ expect {
 	encoded = Codec.base64_encode("a synthetic ciphertext with a nonce and tag".to_utf8())
 	Destination.from_storage(encoded).map_ok(|dest| dest.to_storage()) == Ok(encoded)
 }
-expect signature("whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "evt.123.{}") == Ok("v1,gYOehwQmMCBIA/KWIJhyhXG9jvv9CWRklSE5rWF/5Vk=")
+expect {
+	# Synthetic Standard Webhooks test vector, shared with the relay smoke test.
+	secret = "whsec_${Codec.base64_encode(List.repeat(0.U8, 32))}"
+	signature(secret, "evt.123.{}") == Ok("v1,gYOehwQmMCBIA/KWIJhyhXG9jvv9CWRklSE5rWF/5Vk=")
+}
 expect signature("whsec_AAAA", "evt.123.{}").is_err()
 expect !identifier("bad\nheader") and identifier("evt_123-ok")
 expect !echoed("{\"challenge\":\"wrong\"}", "right")

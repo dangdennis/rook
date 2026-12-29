@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # The candidate and the stable release share one version, commit and asset URL.
 set -euo pipefail
-version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-tag=v$version
-archive=$(cat kit/bundle)
-[[ $archive =~ ^[[:alnum:]]+\.tar\.zst$ ]]
-url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$archive"
-notes="docs/changes/$version.md"
 export GH_REPO=$GITHUB_REPOSITORY
 
 fail() { echo "::error::$*" >&2; exit 1; }
@@ -15,6 +8,64 @@ download() {
     curl -fsSL --retry 4 --retry-all-errors "$1" -o "$RUNNER_TEMP/download" || fail "Cannot download $1"
     cmp "$2" "$RUNNER_TEMP/download" || fail "Contents differ at $1"
 }
+
+check_source() {
+    local head
+    head=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+    [[ $head == "$GITHUB_SHA" ]] || fail "The branch changed. Check the release commit."
+    git ls-remote --tags --refs "https://github.com/$GH_REPO.git" >"$RUNNER_TEMP/tags"
+}
+
+# Reuse an asset only when the tag and the public bytes both match.
+existing() {
+    local sha
+    sha=$(awk -v ref="refs/tags/$1" '$2 == ref { print $1 }' "$RUNNER_TEMP/tags")
+    [[ -n $sha ]] || return 1
+    [[ $sha == "$GITHUB_SHA" ]] || fail "Tag $1 belongs to $sha"
+    download "https://github.com/$GH_REPO/releases/download/$1/$(basename "$2")" "$2"
+}
+
+publish_library() {
+    local name=$1 version=$2 file=$3 notes=$4
+    gh release create "$name-$version" "$file" --target "$GITHUB_SHA" --latest=false \
+        --title "$name $version" --notes-file "$notes"
+    download "https://github.com/$GH_REPO/releases/download/$name-$version/$(basename "$file")" "$file"
+}
+
+if [[ $1 == web ]]; then
+    dir=zig-out/web-packages/$GITHUB_SHA
+    [[ $(sha256sum "$dir/urls" | cut -d' ' -f1) == "$EXPECTED" ]] || fail "Unexpected web package manifest"
+    check_source
+    base="https://github.com/$GH_REPO"
+    platform="$base/releases/download/$(jq -r .tag platforms/web/package.json)/$(jq -r .asset platforms/web/package.json)"
+    while read -r name url; do
+        file="$dir/${url##*/}"
+        path=${url%/*}
+        tag=${path##*/}
+        [[ $path == "$base/releases/download/$name-"* && -s $file ]] || fail "Invalid package $name"
+        if existing "$tag" "$file"; then continue; fi
+        {
+            printf 'Use with Roc `%s` and [Rook core 0.3.0](%s/releases/tag/rook-0.3.0).\n\n' "$(cat .roc-version)" "$base"
+            printf '## Library URL\n\n```text\n%s\n```\n\n' "$url"
+            if [[ $name == rook-mcp ]]; then
+                echo 'Set `events: Enabled` or `events: Disabled` on `Mcp.server` and handle `Event` from `server.receive`. Works on any platform.'
+            else
+                printf '## Matching web platform\n\n```roc\npf: platform "%s",\n```\n' "$platform"
+            fi
+            printf '\n[Library documentation](%s/tree/%s/libraries/%s)\n' "$base" "$tag" "$name"
+        } > "$RUNNER_TEMP/notes.md"
+        publish_library "$name" "${tag#"$name"-}" "$file" "$RUNNER_TEMP/notes.md"
+    done < "$dir/urls"
+    exit 0
+fi
+
+version=$(sed -n 's/^ *\.version = "\(.*\)",$/\1/p' build.zig.zon)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+tag=v$version
+archive=$(cat kit/bundle)
+[[ $archive =~ ^[[:alnum:]]+\.tar\.zst$ ]]
+url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$archive"
+notes="docs/changes/$version.md"
 
 if [[ $1 == prepare ]]; then
     test -s "$notes"
@@ -35,17 +86,7 @@ fi
 
 [[ $1 == candidate || $1 == promote ]] || fail "Unknown release operation"
 (cd kit && sha256sum -c SHA256SUMS)
-[[ $(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha) == "$GITHUB_SHA" ]] || fail "The branch changed. Check the release commit."
-git ls-remote --tags --refs "https://github.com/$GH_REPO.git" >"$RUNNER_TEMP/tags"
-# Reuse an asset only when the tag and the public bytes both match.
-existing() {
-    local sha
-    sha=$(awk -v ref="refs/tags/$1" '$2 == ref { print $1 }' "$RUNNER_TEMP/tags")
-    [[ -n $sha ]] || return 1
-    [[ $sha == "$GITHUB_SHA" ]] || fail "Tag $1 belongs to $sha"
-    download "https://github.com/$GH_REPO/releases/download/$1/$(basename "$2")" "$2"
-}
-
+check_source
 test -s packages/order
 pending=()
 while read -r name; do
@@ -71,9 +112,7 @@ fi
 
 for name in "${pending[@]}"; do
     files=(packages/"$name"/*.tar.zst)
-    gh release create "$name-$version" "${files[0]}" --target "$GITHUB_SHA" --latest=false \
-        --title "$name $version" --notes-file "packages/$name/notes.md"
-    download "https://github.com/$GH_REPO/releases/download/$name-$version/$(basename "${files[0]}")" "${files[0]}"
+    publish_library "$name" "$version" "${files[0]}" "packages/$name/notes.md"
 done
 gh release edit "$tag" --prerelease=false --latest
 [[ $(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) == "$tag" ]]

@@ -69,3 +69,8 @@ cp "$stage/assets/"*.tar.zst "$out/"
 mv "$stage/urls" "$out/urls"
 cat "$out/urls"
 echo "Verified packages in $out" >&2
+digest=$(sha256sum "$out/urls")
+echo "$digest" >&2
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    echo "$digest" >> "$GITHUB_STEP_SUMMARY"
+fi

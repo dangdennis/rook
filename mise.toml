@@ -48,3 +48,7 @@ run = "scripts/doctor"
 [tasks.check]
 description = "The quick part of `mise run ci`: tool tests, type checks, Roc tests, the examples' tests and the todo smoke test"
 run = "zig build tools-test check test examples/check examples/test examples/smoke"
+
+[tasks."packages:web"]
+description = "Build and test the web libraries and print the release manifest digest"
+run = ["zig build setup", "tools/web-packages.sh"]

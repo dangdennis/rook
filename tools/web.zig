@@ -736,7 +736,7 @@ test "every overlay's edits apply once, in order, to their anchors" {
         try files.put(arena, edit.file, try replaceOnce(arena, text, edit.old, edit.new));
     };
     try std.testing.expectEqualStrings(
-        "mod compression;\nmod crash;\nmod inline;\nmod dbos_client;\nmod path;\nmod temporal_codec;\nmod temporal_transport;\nmod webauthn;\nmod password;\nmod postgres;\nmod random;\nfn f() {\n    postgres::shutdown();\n    dbos_client::shutdown();\n    temporal_transport::shutdown();\n    let live_resources = sqlite::active_resources();\n}\n",
+        "mod compression;\nmod crash;\nmod inline;\nmod dbos_client;\nmod path;\nmod temporal_codec;\nmod temporal_transport;\nmod webauthn;\nmod password;\nmod postgres;\nmod random;\nmod aead;\nfn f() {\n    postgres::shutdown();\n    dbos_client::shutdown();\n    temporal_transport::shutdown();\n    let live_resources = sqlite::active_resources();\n}\n",
         files.get("src/lib.rs").?,
     );
 }

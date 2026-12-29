@@ -69,6 +69,12 @@ Legacy clients (2025-03-26, 2025-06-18, 2025-11-25) start with `initialize`. `re
 
 ## Limits
 
-- No resources, prompts, subscriptions, progress notifications or input requests: tools only.
+- The default receiver only offers tools. Events require explicit opt-in.
 - The app reads the body through Rook, whose request limit applies (16 KiB on the Rook web host by default). Keep tool arguments small.
 - Validate arguments in the tool: `receive` checks only that they are an object.
+
+## Opt-in MCP Events
+
+Use `Mcp.receive_with_events(server, req, permitted)` when your application implements event subscriptions. Pass the permission derived from the current grant. A permitted connection sees the events capability and receives a separate `Event(request)` for `events/list`, `events/subscribe` and `events/unsubscribe`. Match `request.method()` on `ListEvents`, `Subscribe` or `Unsubscribe`, validate `request.params()` and respond with `Mcp.event_result` or `Mcp.event_error`. Normal `Mcp.receive` keeps its existing contract.
+
+The app owns the catalog, authorization, durable subscriptions and delivery policy. Use [Rook Webhook](../rook-webhook/README.md) for signed HTTPS delivery.

@@ -55,7 +55,7 @@ On Linux x86-64 run `mise run setup` then `mise exec -- tools/web-packages.sh` f
 
 The compiler checks every platform target while bundling even when the platform is a URL dependency. This build limits a temporary copy of its manifest to the shipped hosts. It then unbundles and tests each archive with the original platform. No modified platform files ship to consumers.
 
-Inspect `zig-out/web-packages/urls` for the exact assets in dependency order. Roc requires a separate version URL per library. The proposed `PACKAGE-0.3.1` tags are independent of the CLI. Publish the reviewed web platform first, then attach only the archive named on each line to its matching tag. Preserve existing tags. Verify a consumer with empty caches before updating downstream pins.
+The script writes `zig-out/web-packages/<commit>/urls` after every archive passes its checks. Use that commit’s file for the exact assets in dependency order. Roc requires a separate version URL per library. The proposed `PACKAGE-0.3.1` tags are independent of the CLI. Publish the reviewed web platform first, then attach only the archive named on each line to its matching tag. Preserve existing tags. Verify a consumer with empty caches before updating downstream pins.
 
 ## Packages
 

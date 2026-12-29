@@ -1,0 +1,67 @@
+name: Release Rook web packages
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_sha256:
+        description: SHA-256 of the reviewed urls file. Leave empty to test only.
+        required: false
+        type: string
+permissions: {}
+concurrency: rook-release
+jobs:
+  packages:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
+        with:
+          version: 0.17.0
+      - run: zig build setup
+      - name: Build and test all archives
+        run: |
+          tools/web-packages.sh
+          sha256sum "zig-out/web-packages/$GITHUB_SHA/urls" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish verified libraries in dependency order
+        if: inputs.manifest_sha256 != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          dir="zig-out/web-packages/$GITHUB_SHA"
+          [[ $(sha256sum "$dir/urls" | cut -d' ' -f1) == "$EXPECTED" ]]
+          base="https://github.com/$GITHUB_REPOSITORY"
+          platform="$base/releases/download/$(jq -r .tag platforms/web/package.json)/$(jq -r .asset platforms/web/package.json)"
+          git ls-remote --tags --refs origin > "$RUNNER_TEMP/tags"
+          while read -r name url; do
+            file=${url##*/}
+            path=${url%/*}
+            tag=${path##*/}
+            [[ $url == "$base/releases/download/$name-"* && -f "$dir/$file" ]]
+            old=$(awk -v ref="refs/tags/$tag" '$2 == ref {print $1}' "$RUNNER_TEMP/tags")
+            if [[ -n $old ]]; then
+              [[ $old == "$GITHUB_SHA" ]] || { echo "Tag $tag already exists at $old"; exit 1; }
+            else
+              {
+                printf 'Use with Roc `%s` and [Rook core 0.3.0](%s/releases/tag/rook-0.3.0).\n\n' "$(cat .roc-version)" "$base"
+                printf '## Library URL\n\n```text\n%s\n```\n\n' "$url"
+                if [[ $name == rook-mcp ]]; then
+                  echo 'Preview API change. Use `Mcp.server`, set `events: Enabled` or `events: Disabled` and handle `Event` from `server.receive`. Works on any platform.'
+                else
+                  printf '## Matching web platform\n\n```roc\npf: platform "%s",\n```\n' "$platform"
+                fi
+                printf '\n[Library documentation](%s/tree/%s/libraries/%s) · [Package guide](%s/blob/%s/docs/pages/packages.md#web-packages)\n' "$base" "$tag" "$name" "$base" "$tag"
+              } > "$RUNNER_TEMP/notes.md"
+              gh release create "$tag" "$dir/$file" --target "$GITHUB_SHA" --latest=false \
+                --title "$name ${tag#"$name"-}" --notes-file "$RUNNER_TEMP/notes.md"
+            fi
+            curl -fsSL --retry 4 --retry-all-errors "$url" -o "$RUNNER_TEMP/download"
+            cmp "$dir/$file" "$RUNNER_TEMP/download"
+            echo "Verified [$tag]($url)" >> "$GITHUB_STEP_SUMMARY"
+          done < "$dir/urls"

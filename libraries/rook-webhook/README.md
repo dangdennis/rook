@@ -1,28 +1,48 @@
 # Rook Webhook
 
-A Rook web package for outbound Standard Webhooks. Each verification or delivery runs one native worker under an eight-second deadline. The worker needs a system CA store. Give it a trusted absolute path and a private, persistent 32-byte key encoded as 64 hexadecimal digits.
+Send signed HTTPS callbacks with Standard Webhooks headers. The Roc library handles subscription verification, signature rotation and delivery outcomes. The Rook web platform supplies secure randomness, AES-256-GCM and public HTTPS in the application executable.
+
+## Register and renew
+
+Authorize the caller first. Derive a stable subscription ID from the grant and URL. Generate a private deployment key with `openssl rand -hex 32` and preserve it with backups. The subscriber supplies a separate `whsec_` signing secret containing 24–64 base64-encoded bytes.
 
 ```roc
 import webhook.Destination
 import webhook.Webhook
 
-client = Webhook.new({ worker_path: "/usr/local/bin/rook-webhook", encryption_key }) ? |_| InvalidConfig
-destination = client.verify_and_seal!({ subscription_id, url, signing_secret, previous: None })?
+client = Webhook.new({ encryption_key: key })?
+destination = client.register!({ subscription_id, url, signing_secret })?
 stored = destination.to_storage()
-# After a restart, restore the stored destination and reuse the stable event ID.
-target = Destination.from_storage(stored)?
-status = client.deliver!({ subscription_id, destination: target, event_id, payload })?
 ```
 
-Authorize the caller before verification. Generate the subscription ID from trusted grant identity and destination. The ID and stable event ID must be 1–256 ASCII letters, digits, underscores or hyphens. Use a Standard Webhooks `whsec_` secret with 24–64 decoded bytes. Store the opaque result only after the signed challenge succeeds. Supply `previous: Some(target)` on renewal. The worker includes the old signature for five minutes during rotation. Use a distinct key for every deployment and preserve it for backup recovery.
+The endpoint must echo the signed verification request's random challenge in a JSON object with a `challenge` field. Persist the returned string only after verification succeeds. Its format is base64 of a 12-byte nonce, ciphertext and 16-byte authentication tag. The subscription ID is associated data.
 
-Only HTTPS on port 443 is allowed. The worker validates DNS answers before connection, retains the original hostname for TLS and never follows redirects. Limit JSON payloads to 16 KiB. Responses are limited to 4 KiB. Errors omit credentials and URLs. The application handles grants, event schemas, durable retries, revocation and the meaning of each HTTP status. Keep network I/O outside write transactions.
-
-The sealed form is base64 of a 12-byte nonce, AES-256-GCM ciphertext and 16-byte tag, with the subscription ID as associated data. This protects callback credentials at rest. Message privacy remains the application's responsibility.
-
-Build or test from a Rook checkout with the pinned Zig compiler.
-
-```sh
-zig test libraries/rook-webhook/worker.zig
-zig build-exe libraries/rook-webhook/worker.zig -O ReleaseSafe -target x86_64-linux-musl -fstrip -femit-bin=rook-webhook
+```roc
+existing = Destination.from_storage(stored)?
+renewed = client.renew!({
+    subscription_id,
+    destination: existing,
+    signing_secret: new_secret,
+})?
 ```
+
+Renewal verifies the stored URL again. A change of signing key starts five minutes of dual delivery signatures. Repeating that renewal keeps the original deadline. Register a different URL as a new subscription.
+
+## Deliver
+
+Use a stable event ID across retries. Both IDs take up to 256 ASCII letters, digits, underscores or hyphens. Pass a `rook.JsonValue` payload of at most 16 KiB. The signature covers the event ID, current Unix timestamp and exact JSON body.
+
+```roc
+match client.deliver!({ subscription_id, destination, event_id, payload }) {
+    Ok(Accepted(code)) => record_receipt!(code)
+    Ok(Gone) => retire_if_current!(destination)
+    Ok(Retryable(code)) => retry_later!(code)
+    Ok(Rejected(code)) => record_rejection!(code)
+    Err(Timeout) | Err(Transport) | Err(Unavailable) => retry_transport!()
+    Err(reason) => record_failure!(reason)
+}
+```
+
+These handlers belong to the application. Keep network calls outside write transactions. A 2xx confirms transport acceptance. A 410 can retire the matching destination, and 408, 429 and 5xx are retryable. Check grants again before retrying.
+
+The platform requires a public DNS hostname, HTTPS on port 443, no redirects, an eight-second total deadline and at most 4 KiB of success response data. It rejects mixed public/private DNS answers. Invalid credentials, blocked destinations, invalid requests, oversized responses and failed challenges have distinct errors. Keep keys, URLs and bodies out of logs.

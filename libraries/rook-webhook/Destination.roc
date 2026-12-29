@@ -1,6 +1,6 @@
 import rook.Codec
 
-## The stored envelope is untrusted. Check its encoding here. The worker
+## The stored envelope is untrusted. Check its encoding here. The platform
 ## authenticates it against the subscription ID before using any credentials.
 Destination :: { sealed : Str }.{
 	from_storage : Str -> Try(Destination, [InvalidDestination])

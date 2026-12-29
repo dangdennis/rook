@@ -4,6 +4,8 @@ app [Context, program] {
 	roc: "nightly-2026-12-26-fe36e5c",
 }
 
+import pf.Aead
+import pf.PublicHttps
 import pf.WebAuthn
 import pf.Password
 import pf.Pg
@@ -17,6 +19,15 @@ program = { init!, respond!, shutdown! }
 
 init! : () => Try({ config : Server.Config, context : Context }, [Exit(I64)])
 init! = || {
+	key = Str.repeat("00", 32)
+	sealed = Aead.seal!(key, "sid", "fixture") ? |_| Exit(17.I64)
+	if Aead.open!(key, "sid", sealed) != Ok("fixture") or Aead.open!(key, "other", sealed) != Err(InvalidCiphertext) {
+		return Err(Exit(18))
+	}
+	blocked = PublicHttps.post_json!({ url: "https://127.0.0.1/test", headers: [], body: "{}" })
+	if blocked != Err(InvalidDestination) {
+		return Err(Exit(19))
+	}
 	rp : WebAuthn.RelyingParty
 	rp = { origin: "https://reader.example.org", name: "Fixture" }
 	registration = WebAuthn.start_registration!(rp, "account", "reader", []) ? |_| Exit(11.I64)

@@ -7,13 +7,17 @@ cd "$(dirname "$0")/.."
 roc="$PWD/.tools/roc/roc"
 base="$PWD/.cache/roc/packages"
 core="https://github.com/dangdennis/rook/releases/download/rook-0.3.0/9fKELTHaLBRqZQWRidEmswTueNToFs6r4sJnC4yapwc.tar.zst"
-platform=$(sed -n 's/^ *"asset": "\(.*\).tar.zst",/\1/p' platforms/web/package.json)
-test -n "$platform"
-out="$PWD/zig-out/web-packages"
-mkdir -p "$out"
+revision=$(git rev-parse HEAD)
+out="$PWD/zig-out/web-packages/$revision"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-git archive HEAD LICENSE libraries | tar -x -C "$stage"
+git archive "$revision" LICENSE libraries platforms/web/package.json > "$stage/source.tar"
+tar -xf "$stage/source.tar" -C "$stage"
+platform=$(sed -n 's/^ *"asset": "\(.*\)\.tar\.zst",/\1/p' "$stage/platforms/web/package.json")
+if [ -z "$platform" ] || [ ! -f "$base/$platform/main.roc" ]; then
+    echo "Missing web platform for $revision. Run mise run setup first." >&2
+    exit 1
+fi
 export XDG_CACHE_HOME="$stage/cache"
 packages="$XDG_CACHE_HOME/roc/packages"
 mkdir -p "$packages"
@@ -30,7 +34,7 @@ for path in "$base"/*; do
 done
 imports="$stage/imports.sed"
 echo "s|\"[./]*rook/main\\.roc\"|\"$core\"|" > "$imports"
-: > "$out/urls"
+mkdir "$stage/assets"
 for name in rook-server rook-sql rook-auth rook-auth-sqlite rook-auth-postgres rook-jobs rook-mcp rook-webhook; do
     release="https://github.com/dangdennis/rook/releases/download/$name-0.3.1"
     dir="$stage/libraries/$name"
@@ -44,11 +48,11 @@ for name in rook-server rook-sql rook-auth rook-auth-sqlite rook-auth-postgres r
     mkdir "$stage/bundle-$name"
     (cd "$dir" && "$roc" bundle --output-dir "$stage/bundle-$name" main.roc README.md LICENSE >/dev/null)
     archive=$(basename "$stage/bundle-$name"/*.tar.zst)
-    cp "$stage/bundle-$name/$archive" "$out/"
+    mv "$stage/bundle-$name/$archive" "$stage/assets/"
     test ! -L "$packages/${archive%.tar.zst}" || unlink "$packages/${archive%.tar.zst}"
-    (cd "$packages" && "$roc" unbundle "$out/$archive" >/dev/null)
+    (cd "$packages" && "$roc" unbundle "$stage/assets/$archive" >/dev/null)
     echo "s|\"[./]*$name/main\\.roc\"|\"$release/$archive\"|" >> "$imports"
-    echo "$name $release/$archive" | tee -a "$out/urls"
+    echo "$name $release/$archive" >> "$stage/urls"
 done
 # Recheck the finished bundles with the actual platform and no source overrides.
 mv "$packages/$platform" "$stage/bundle-platform"
@@ -57,4 +61,11 @@ while read -r _ url; do
     dir=$(basename "$url" .tar.zst)
     "$roc" check "$packages/$dir/main.roc"
     "$roc" test "$packages/$dir/main.roc"
-done < "$out/urls"
+done < "$stage/urls"
+
+# Only a complete, verified set gets a release manifest.
+mkdir -p "$out"
+cp "$stage/assets/"*.tar.zst "$out/"
+mv "$stage/urls" "$out/urls"
+cat "$out/urls"
+echo "Verified packages in $out" >&2

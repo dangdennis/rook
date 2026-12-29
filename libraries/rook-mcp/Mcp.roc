@@ -86,7 +86,7 @@ Mcp :: [].{
 
 		reject : EventRequest, { code : I64, message : Str, reason : Str } -> Res
 		reject = |event, { code, message, reason }| json(
-			200,
+			if (event.modern and code == -32602) 400 else 200,
 			Object([
 				("jsonrpc", String("2.0")),
 				("id", event.id),
@@ -265,10 +265,16 @@ decode = |req| {
 	if req.header("Origin").is_ok() {
 		return Reply(Res.forbidden())
 	}
-	message = match JsonValue.parse(Str.from_utf8_lossy(req.body())) {
-		Ok(value) => value
+	source = match Str.from_utf8(req.body()) {
+		Ok(body) => body
 		Err(_) => return Reply(failure(400, Null, -32700, "Parse error"))
 	}
+	fields = match JsonValue.parse(source) {
+		Ok(Object(items)) => items
+		Ok(_) => return Reply(failure(400, Null, -32600, "Invalid request"))
+		Err(_) => return Reply(failure(400, Null, -32700, "Parse error"))
+	}
+	message = Object(fields)
 	method = match field_str(message, "method") {
 		Ok(text) => text
 		Err(_) => return Reply(failure(400, Null, -32600, "Invalid request"))
@@ -276,9 +282,12 @@ decode = |req| {
 	if message.get("jsonrpc") != Ok(String("2.0")) {
 		return Reply(failure(400, Null, -32600, "Invalid request"))
 	}
-	id = match message.get("id") {
-		Ok(value) => value
-		Err(_) => return Reply(Res.new(202))
+	# JsonValue.get treats null as missing. Only an absent id is a notification.
+	id = match fields.keep_if(|(key, _)| key == "id") {
+		[] => return Reply(Res.new(202))
+		[(_, String(str))] => String(str)
+		[(_, Number(num))] => Number(num)
+		_ => return Reply(failure(400, Null, -32600, "Invalid request"))
 	}
 	params = message.get("params") ?? Object([])
 	if method == "initialize" {

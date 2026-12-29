@@ -98,3 +98,5 @@ match server.receive(req) {
 ```
 
 Here the app's `subscribe!` and `unsubscribe!` handlers return a response tied to the authenticated grant. Reject malformed input with `request.reject({ code: -32602, message: "Invalid event parameters", reason: "invalid_params" })`. Keep callback URLs and signing secrets out of the error.
+
+Rook rejects malformed UTF-8 and invalid request ID types before dispatch. Invalid parameters (`-32602`) use HTTP 400 for the 2026-07-28 protocol and HTTP 200 for legacy clients, for both tools and events.

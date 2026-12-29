@@ -6,12 +6,12 @@ app [Context, program] {
 
 import pf.Aead
 import pf.Http
-import http.Request
 import pf.WebAuthn
 import pf.Password
 import pf.Pg
 import pf.Server
 import pf.Stdout
+import http.Request
 import http.Response
 
 Context : {}
@@ -20,6 +20,7 @@ program = { init!, respond!, shutdown! }
 
 init! : () => Try({ config : Server.Config, context : Context }, [Exit(I64)])
 init! = || {
+	key : Aead.Key
 	key = Aead.Key.from_hex(Str.repeat("00", 32)) ? |_| Exit(17.I64)
 	associated_data = "sid".to_utf8()
 	plaintext = [0.U8, 255, 128]

@@ -75,6 +75,20 @@ Legacy clients (2025-03-26, 2025-06-18, 2025-11-25) start with `initialize`. `re
 
 ## Opt-in MCP Events
 
-Use `Mcp.receive_with_events(server, req, permitted)` when your application implements event subscriptions. Pass the permission derived from the current grant. A permitted connection sees the events capability and receives a separate `Event(request)` for `events/list`, `events/subscribe` and `events/unsubscribe`. Match `request.method()` on `ListEvents`, `Subscribe` or `Unsubscribe`, validate `request.params()` and respond with `Mcp.event_result` or `Mcp.event_error`. Normal `Mcp.receive` keeps its existing contract.
+Use `Mcp.receive_with(server, req, { events: permitted })` when your application implements event subscriptions. Pass the permission derived from the current grant. A permitted connection sees the events capability and receives a separate `Event(request)` for `events/list`, `events/subscribe` and `events/unsubscribe`. Match `request.method()` on `ListEvents`, `Subscribe` or `Unsubscribe`, validate `request.params()` and respond with `Mcp.event_result` or `Mcp.event_error`. Normal `Mcp.receive` keeps its existing contract.
 
 The app owns the catalog, authorization, durable subscriptions and delivery policy. Use [Rook Webhook](../rook-webhook/README.md) for signed HTTPS delivery.
+
+```roc
+match Mcp.receive_with(server, req, { events: scopes.contains("mail:read") }) {
+    Reply(res) => res
+    Call(call) => Mcp.reply(call, Mcp.run!(handlers, context, call))
+    Event(request) => match request.method() {
+        ListEvents => Mcp.event_result(request, catalog)
+        Subscribe => subscribe!(context, request)
+        Unsubscribe => unsubscribe!(context, request)
+    }
+}
+```
+
+Here the app's `subscribe!` and `unsubscribe!` handlers return a response tied to the authenticated grant. Reject malformed input with `Mcp.event_error(request, -32602, "Invalid event parameters", "invalid_params")`. Keep callback URLs and signing secrets out of the error.

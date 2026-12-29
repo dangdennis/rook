@@ -61,7 +61,7 @@ Mcp :: [].{
 	Outcome : [Done(JsonValue), Failed(Str)]
 
 	receive : Server, Req -> Received
-	receive = |server, req| match receive_with_events(server, req, False) {
+	receive = |server, req| match receive_with(server, req, { events: False }) {
 		Reply(res) => Reply(res)
 		Call(call) => Call(call)
 		Event(_) => Reply(Res.forbidden())
@@ -84,8 +84,8 @@ Mcp :: [].{
 
 	## Opt in only for callers authorized to subscribe. The app defines its
 	## catalog and owns each grant, challenge, expiration and delivery policy.
-	receive_with_events : Server, Req, Bool -> WithEvents
-	receive_with_events = |server, req, events| {
+	receive_with : Server, Req, { events : Bool } -> WithEvents
+	receive_with = |server, req, { events }| {
 		if req.method_str() != "POST" {
 			return Reply(Res.method_not_allowed(["POST"]))
 		}

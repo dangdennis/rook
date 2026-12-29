@@ -61,16 +61,30 @@ rotate = |old, secret, now| {
 restore! : Webhook, Str, Destination => Try(Credentials, Webhook.Error)
 restore! = |client, sid, destination| {
 	text = Aead.open!(client.encryption_key, sid, destination.to_storage()) ? |_| InvalidCredentials
+	decode_credentials(text)
+}
+
+decode_credentials : Str -> Try(Credentials, Webhook.Error)
+decode_credentials = |text| {
 	value = JsonValue.parse(text) ? |_| InvalidCredentials
 	url = (value.get("url") ?? Null).as_str() ? |_| InvalidCredentials
 	secret = (value.get("secret") ?? Null).as_str() ? |_| InvalidCredentials
 	# Older envelopes omit both fields outside a rotation window.
-	previous = (value.get("previous") ?? Null).as_str() ?? ""
-	until = match value.get("until") {
-		Ok(Number(stamp)) => I64.from_str(stamp) ? |_| InvalidCredentials
-		_ => 0
+	match (value.get("previous"), value.get("until")) {
+		(Err(Missing), Err(Missing)) => Ok({ url, secret, previous: "", until: 0 })
+		(Ok(String(previous)), Ok(stamp)) => {
+			until = stamp.as_i64() ? |_| InvalidCredentials
+			Ok({ url, secret, previous, until })
+		}
+		_ => Err(InvalidCredentials)
 	}
-	Ok({ url, secret, previous, until })
+}
+
+expect decode_credentials(Json.to_str({ url: "legacy", secret: "a" })) == Ok({ url: "legacy", secret: "a", previous: "", until: 0 })
+expect decode_credentials(Json.to_str({ url: "partial", secret: "a", previous: "b" })) == Err(InvalidCredentials)
+expect {
+	rotated = { url: "current", secret: "b", previous: "a", until: 300.I64 }
+	decode_credentials(Json.to_str(rotated)) == Ok(rotated)
 }
 
 verify! : Webhook, Str, Credentials => Try(Destination, Webhook.Error)

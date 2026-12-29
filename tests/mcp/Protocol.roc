@@ -98,17 +98,17 @@ expect {
 
 expect answer(Mcp.receive(test_server, modern("events/list", "", ""))).0 == 404
 
-expect match Mcp.receive_with_events(test_server, modern("events/list", "", ""), True) {
+expect match Mcp.receive_with(test_server, modern("events/list", "", ""), { events: True }) {
 	Event(event) => event.method() == ListEvents and Mcp.event_result(event, Object([])).body_text().contains("\"resultType\":\"complete\"")
 	_ => False
 }
 
-expect match Mcp.receive_with_events(test_server, legacy("events/subscribe", ""), True) {
+expect match Mcp.receive_with(test_server, legacy("events/subscribe", ""), { events: True }) {
 	Event(event) => event.method() == Subscribe and Mcp.event_error(event, -32602, "Invalid params", "invalid_params").body_text().contains("\"reason\":\"invalid_params\"")
 	_ => False
 }
 
-expect match Mcp.receive_with_events(test_server, legacy("events/unsubscribe", ""), False) {
+expect match Mcp.receive_with(test_server, legacy("events/unsubscribe", ""), { events: False }) {
 	Reply(res) => res.body_text().contains("Method not found")
 	_ => False
 }

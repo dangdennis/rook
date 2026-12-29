@@ -16,41 +16,41 @@ fn key(bytes: &[u8]) -> Result<LessSafeKey, ring::error::Unspecified> {
 }
 
 fn seal(key_bytes: &[u8], context: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, HostAeadSealErr> {
-    use HostAeadSealErr::*;
+    use HostAeadSealErr as Error;
     if plaintext.len() > MAX_TEXT || context.len() > MAX_CONTEXT {
-        return Err(InputTooLarge);
+        return Err(Error::InputTooLarge);
     }
     let mut nonce = [0; NONCE_BYTES];
     SystemRandom::new()
         .fill(&mut nonce)
-        .map_err(|_| Unavailable)?;
+        .map_err(|_| Error::Unavailable)?;
     let mut data = plaintext.to_vec();
     key(key_bytes)
-        .map_err(|_| Unavailable)?
+        .map_err(|_| Error::Unavailable)?
         .seal_in_place_append_tag(
             Nonce::assume_unique_for_key(nonce),
             Aad::from(context),
             &mut data,
         )
-        .map_err(|_| Unavailable)?;
+        .map_err(|_| Error::Unavailable)?;
     Ok([nonce.as_slice(), &data].concat())
 }
 
 fn open(key_bytes: &[u8], context: &[u8], sealed: &[u8]) -> Result<Vec<u8>, HostAeadOpenErr> {
-    use HostAeadOpenErr::*;
+    use HostAeadOpenErr as Error;
     if sealed.len() > MAX_TEXT + NONCE_BYTES + AES_256_GCM.tag_len() || context.len() > MAX_CONTEXT
     {
-        return Err(InputTooLarge);
+        return Err(Error::InputTooLarge);
     }
     let (nonce, ciphertext) = sealed
         .split_at_checked(NONCE_BYTES)
-        .ok_or(InvalidCiphertext)?;
-    let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| InvalidCiphertext)?;
+        .ok_or(Error::InvalidCiphertext)?;
+    let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| Error::InvalidCiphertext)?;
     let mut data = ciphertext.to_vec();
     let text = key(key_bytes)
-        .map_err(|_| InvalidCiphertext)?
+        .map_err(|_| Error::InvalidCiphertext)?
         .open_in_place(nonce, Aad::from(context), &mut data)
-        .map_err(|_| InvalidCiphertext)?;
+        .map_err(|_| Error::InvalidCiphertext)?;
     Ok(text.to_vec())
 }
 

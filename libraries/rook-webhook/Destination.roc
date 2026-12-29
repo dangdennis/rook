@@ -1,22 +1,27 @@
-import rook.Codec
+import pf.Aead
 
-## The stored envelope is untrusted. Check its encoding here. The platform
-## authenticates it against the subscription ID before using any credentials.
-Destination :: { sealed : Str }.{
+## The stored envelope is untrusted until the platform authenticates it
+## against the subscription ID. Keep the ciphertext typed until storage.
+Destination :: { sealed : Aead.Ciphertext }.{
 	from_storage : Str -> Try(Destination, [InvalidDestination])
-	from_storage = |sealed| {
-		if sealed.count_utf8_bytes() > 16384 {
-			return Err(InvalidDestination)
-		}
-		bytes = Codec.base64_decode(sealed) ? |_| InvalidDestination
-		if bytes.len() <= 28 {
+	from_storage = |text| {
+		sealed = Aead.Ciphertext.from_base64(text) ? |_| InvalidDestination
+		from_ciphertext(sealed)
+	}
+
+	from_ciphertext : Aead.Ciphertext -> Try(Destination, [InvalidDestination])
+	from_ciphertext = |sealed| {
+		if sealed.to_bytes().len() == 28 {
 			return Err(InvalidDestination)
 		}
 		Ok(Destination.{ sealed: sealed })
 	}
 
+	ciphertext : Destination -> Aead.Ciphertext
+	ciphertext = |dest| dest.sealed
+
 	to_storage : Destination -> Str
-	to_storage = |dest| dest.sealed
+	to_storage = |dest| dest.sealed.to_base64()
 
 	to_inspect : Destination -> Str
 	to_inspect = |_| "Destination(<redacted>)"

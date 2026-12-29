@@ -45,4 +45,6 @@ match client.deliver!({ subscription_id, destination, event_id, payload }) {
 
 These handlers belong to the application. Keep network calls outside write transactions. A 2xx confirms transport acceptance. A 410 can retire the matching destination, and 408, 429 and 5xx are retryable. Check grants again before retrying.
 
+The client parses the deployment key once with `Aead.Key.from_hex`. It keeps each encrypted destination typed until storage. It sends the same bytes it signed through `Http.public_https()` using the shared HTTP request and response types. See the [platform APIs](../../platforms/web/README.md#authenticated-encryption).
+
 The platform requires a public DNS hostname, HTTPS on port 443, no redirects, an eight-second total deadline and at most 4 KiB of success response data. It rejects mixed public/private DNS answers. Invalid credentials, blocked destinations, invalid requests, oversized responses and failed challenges have distinct errors. Keep keys, URLs and bodies out of logs.

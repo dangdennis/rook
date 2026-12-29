@@ -68,7 +68,7 @@ const upstream_tree = "795494426689bfc053c8d89ef29193c56259c755";
 
 /// Rook's patches to upstream files, in platforms/web. They apply in this
 /// order, before the overlays.
-const patches = [_][]const u8{ "security-dependencies.patch", "mimalloc.patch", "sqlite-preserve.patch", "request-deadlines.patch", "crash-drain.patch", "outbound-http-streaming.patch", "sigpipe.patch", "empty-body.patch", "pipeline-flush.patch", "inline-handlers.patch", "http1-body-progress.patch", "inline-return.patch", "file-nosniff.patch" };
+const patches = [_][]const u8{ "security-dependencies.patch", "mimalloc.patch", "sqlite-preserve.patch", "request-deadlines.patch", "crash-drain.patch", "outbound-http-streaming.patch", "sigpipe.patch", "empty-body.patch", "pipeline-flush.patch", "inline-handlers.patch", "http1-body-progress.patch", "inline-return.patch", "file-nosniff.patch", "restricted-http.patch" };
 
 /// Directories a replaced stage keeps: Cargo's builds and the stage's own
 /// compiler, package cache and Zig cache.
@@ -97,7 +97,8 @@ const base: Overlay = .{
         .{ .from = "platforms/web/password.rs", .to = "src/password.rs" },
         .{ .from = "platforms/web/Random.roc", .to = "platform/Random.roc" },
         .{ .from = "platforms/web/Aead.roc", .to = "platform/Aead.roc" },
-        .{ .from = "platforms/web/PublicHttps.roc", .to = "platform/PublicHttps.roc" },
+        .{ .from = "platforms/web/PublicClient.roc", .to = "platform/PublicClient.roc" },
+        .{ .from = "libraries/rook/Codec.roc", .to = "platform/Codec.roc" },
         .{ .from = "platforms/web/aead.rs", .to = "src/aead.rs" },
         .{ .from = "platforms/web/public_https.rs", .to = "src/public_https.rs" },
         .{ .from = "platforms/web/random.rs", .to = "src/random.rs" },
@@ -110,10 +111,10 @@ const base: Overlay = .{
         .{ .file = "src/http.rs", .old = "struct OutboundHttp {", .new = "#[path = \"public_https.rs\"]\nmod public_https;\n\nstruct OutboundHttp {" },
         .{ .file = "src/lib.rs", .old = "mod path;\n", .new = "mod path;\nmod webauthn;\nmod password;\nmod postgres;\nmod random;\nmod aead;\n" },
         .{ .file = "src/lib.rs", .old = "    let live_resources = sqlite::active_resources()", .new = "    postgres::shutdown();\n    let live_resources = sqlite::active_resources()" },
-        .{ .file = "platform/Host.roc", .old = "\ttcp_connect! :", .new = "\twebauthn! : Str => Str\n\n\tpassword_hash! : Str => Str\n\n\tpassword_verify! : Str, Str => Str\n\n\trandom_bytes! : U64 => List(U8)\n\n\taead_seal! : Str, Str, Str => Str\n\taead_open! : Str, Str, Str => Str\n\tpublic_post! : Str, Str, Str => Str\n\n\ttcp_connect! :" },
-        .{ .file = "platform/main.roc", .old = "\t\tPath,\n", .new = "\t\tPath,\n\t\tWebAuthn,\n\t\tPassword,\n\t\tPg,\n\t\tRandom,\n\t\tAead,\n\t\tPublicHttps,\n" },
-        .{ .file = "platform/main.roc", .old = "\t\t\"hosted_tcp_connect\":", .new = "\t\t\"hosted_webauthn\": Host.webauthn!,\n\t\t\"hosted_password_hash\": Host.password_hash!,\n\t\t\"hosted_password_verify\": Host.password_verify!,\n\t\t\"hosted_pg_run\": Pg.run!,\n\t\t\"hosted_random_bytes\": Host.random_bytes!,\n\t\t\"hosted_aead_seal\": Host.aead_seal!,\n\t\t\"hosted_aead_open\": Host.aead_open!,\n\t\t\"hosted_public_post\": Host.public_post!,\n\t\t\"hosted_tcp_connect\":" },
-        .{ .file = "platform/main.roc", .old = "import Path\n", .new = "import Path\nimport WebAuthn\nimport Password\nimport Pg\nimport Random\nimport Aead\nimport PublicHttps\n" },
+        .{ .file = "platform/Host.roc", .old = "\ttcp_connect! :", .new = "\twebauthn! : Str => Str\n\n\tpassword_hash! : Str => Str\n\n\tpassword_verify! : Str, Str => Str\n\n\trandom_bytes! : U64 => List(U8)\n\n\taead_seal! : { key : List(U8), associated_data : List(U8), plaintext : List(U8) } => Try(List(U8), [InputTooLarge, Unavailable])\n\taead_open! : { key : List(U8), associated_data : List(U8), ciphertext : List(U8) } => Try(List(U8), [InputTooLarge, InvalidCiphertext])\n\thttp_public_https! : InternalHttp.OutboundRequestToHost => Try(InternalHttp.OutboundResponseFromHost, [InvalidDestination, InvalidRequest, Timeout, Transport, ResponseTooLarge])\n\n\ttcp_connect! :" },
+        .{ .file = "platform/main.roc", .old = "\t\tPath,\n", .new = "\t\tPath,\n\t\tWebAuthn,\n\t\tPassword,\n\t\tPg,\n\t\tRandom,\n\t\tAead,\n" },
+        .{ .file = "platform/main.roc", .old = "\t\t\"hosted_tcp_connect\":", .new = "\t\t\"hosted_webauthn\": Host.webauthn!,\n\t\t\"hosted_password_hash\": Host.password_hash!,\n\t\t\"hosted_password_verify\": Host.password_verify!,\n\t\t\"hosted_pg_run\": Pg.run!,\n\t\t\"hosted_random_bytes\": Host.random_bytes!,\n\t\t\"hosted_aead_seal_v1\": Host.aead_seal!,\n\t\t\"hosted_aead_open_v1\": Host.aead_open!,\n\t\t\"hosted_http_public_https_v1\": Host.http_public_https!,\n\t\t\"hosted_tcp_connect\":" },
+        .{ .file = "platform/main.roc", .old = "import Path\n", .new = "import Path\nimport WebAuthn\nimport Password\nimport Pg\nimport Random\nimport Aead\n" },
         // Upstream's access log keeps a lock on standard error. Then all
         // other writes to standard error stop, for example Rook's 5xx
         // reports. These edits lock standard error for each line only.

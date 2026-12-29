@@ -1,18 +1,18 @@
-//! Single-use HTTPS POST to untrusted public destinations. Use the host's
-//! bounded DNS work queue, TLS roots and runtime. No redirects or pooled
-//! connections. The caller supplies JSON and application headers only.
-use super::{outbound_http, TypedDnsResolver, OUTBOUND_GATE};
-use crate::{abi::roc_host, roc_platform_abi::RocStr};
-use http_body_util::{BodyExt, Full};
-use hyper::{
-    header::{HeaderName, HeaderValue},
-    Request, Uri,
+//! Buffered public HTTPS. Reuse the HTTP ABI, request builder, bounded DNS
+//! queue and response reader. Each exchange gets a fresh, vetted connector.
+use super::{
+    buffered_exchange, build_hyper_request_from_parts, endpoint_for_request,
+    internal_response_to_roc, outbound_http, AcquireError, InternalResponse, OutboundBody,
+    TransportError, TypedDnsResolver, OUTBOUND_GATE,
 };
+use crate::{abi::roc_host, roc_platform_abi::*};
+use hyper::{header::HeaderName, Request, Uri};
 use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::{
     client::legacy::{connect::HttpConnector, Client},
     rt::TokioExecutor,
 };
+use std::mem::ManuallyDrop;
 use std::{
     net::{IpAddr, SocketAddr, ToSocketAddrs},
     sync::{
@@ -21,10 +21,10 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use HostHttpPublicHttpsErr as Error;
 
-const INVALID: &str = "InvalidDestination";
-const NETWORK: &str = "Transport";
-const DEADLINE: Duration = Duration::from_secs(8);
+const MAX_TIMEOUT_MS: u64 = 8000;
+const MAX_RESPONSE_BYTES: u64 = 4096;
 
 fn public(ip: IpAddr) -> bool {
     match ip {
@@ -55,16 +55,16 @@ fn public(ip: IpAddr) -> bool {
     }
 }
 
-fn endpoint(url: &str) -> Result<Uri, &'static str> {
+fn endpoint(url: &str) -> Result<(), Error> {
     if url.len() > 4096
         || !url.starts_with("https://")
         || url.contains(['#', '\\'])
         || !url.bytes().all(|b| b.is_ascii_graphic())
     {
-        return Err(INVALID);
+        return Err(Error::InvalidDestination);
     }
-    let uri: Uri = url.parse().map_err(|_| INVALID)?;
-    let authority = uri.authority().ok_or(INVALID)?;
+    let uri: Uri = url.parse().map_err(|_| Error::InvalidDestination)?;
+    let authority = uri.authority().ok_or(Error::InvalidDestination)?;
     let host = authority.host();
     // Hyper bypasses custom DNS for literal IPs. Require a DNS hostname.
     if authority.as_str().contains(['@', '%'])
@@ -75,35 +75,32 @@ fn endpoint(url: &str) -> Result<Uri, &'static str> {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
         || !matches!(authority.as_str().strip_prefix(host), Some("" | ":443"))
     {
-        return Err(INVALID);
+        return Err(Error::InvalidDestination);
     }
-    Ok(uri)
+    Ok(())
 }
 
-#[derive(serde::Deserialize)]
-struct Header {
-    name: String,
-    value: String,
-}
-
-fn request(
+fn request<'a>(
+    method: u8,
     url: &str,
-    headers: &str,
-    body: &str,
-) -> Result<Request<Full<bytes::Bytes>>, &'static str> {
-    let uri = endpoint(url)?;
-    let invalid = "InvalidRequest";
-    if body.len() > 16384 || headers.len() > 8192 {
-        return Err(invalid);
+    headers: impl Iterator<Item = (&'a str, &'a str)> + Clone,
+    body: &[u8],
+) -> Result<Request<OutboundBody>, Error> {
+    endpoint(url)?;
+    // Only standard HTTP methods, excluding CONNECT, TRACE and extensions.
+    if !matches!(method, 1 | 3..=8) || body.len() > 16384 {
+        return Err(Error::InvalidRequest);
     }
-    let mut req = Request::post(uri).header("content-type", "application/json");
-    for header in serde_json::from_str::<Vec<Header>>(headers).map_err(|_| invalid)? {
-        let name = HeaderName::from_bytes(header.name.as_bytes()).map_err(|_| invalid)?;
+    let mut remaining = 8192usize;
+    for (name, value) in headers.clone() {
+        remaining = remaining
+            .checked_sub(name.len() + value.len() + 4)
+            .ok_or(Error::InvalidRequest)?;
+        let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| Error::InvalidRequest)?;
         if matches!(
             name.as_str(),
             "host"
                 | "content-length"
-                | "content-type"
                 | "connection"
                 | "transfer-encoding"
                 | "upgrade"
@@ -112,13 +109,11 @@ fn request(
                 | "trailer"
                 | "proxy-authorization"
         ) {
-            return Err(invalid);
+            return Err(Error::InvalidRequest);
         }
-        let value = HeaderValue::from_str(&header.value).map_err(|_| invalid)?;
-        req = req.header(name, value);
     }
-    req.body(Full::new(bytes::Bytes::copy_from_slice(body.as_bytes())))
-        .map_err(|_| invalid)
+    build_hyper_request_from_parts(method, "", url, headers, body)
+        .map_err(|_| Error::InvalidRequest)
 }
 
 fn checked(addrs: Vec<SocketAddr>, blocked: &AtomicBool) -> std::io::Result<Vec<SocketAddr>> {
@@ -129,10 +124,26 @@ fn checked(addrs: Vec<SocketAddr>, blocked: &AtomicBool) -> std::io::Result<Vec<
     Ok(addrs)
 }
 
-fn post(url: &str, headers: &str, body: &str) -> Result<String, &'static str> {
-    let req = request(url, headers, body)?;
-    let deadline = Instant::now() + DEADLINE;
-    let _permit = OUTBOUND_GATE.acquire(deadline).map_err(|_| NETWORK)?;
+fn send(args: &HostHttpPublicHttpsArgs) -> Result<InternalResponse, Error> {
+    if args.operation != 0 || args.stream_id != 0 {
+        return Err(Error::InvalidRequest);
+    }
+    let req = request(
+        args.method,
+        args.uri.as_str(),
+        args.headers
+            .as_slice()
+            .iter()
+            .map(|h| (h.name.as_str(), h.value.as_str())),
+        args.body.as_slice(),
+    )?;
+    let endpoint = endpoint_for_request(&req).map_err(|_| Error::InvalidDestination)?;
+    let deadline = Instant::now() + Duration::from_millis(args.timeout_ms.clamp(1, MAX_TIMEOUT_MS));
+    let limit = args.max_response_bytes.min(MAX_RESPONSE_BYTES);
+    let _permit = OUTBOUND_GATE.acquire(deadline).map_err(|err| match err {
+        AcquireError::TimedOut => Error::Timeout,
+        AcquireError::Saturated => Error::Transport,
+    })?;
     let outbound = outbound_http();
     let blocked = Arc::new(AtomicBool::new(false));
     let deny = blocked.clone();
@@ -157,46 +168,44 @@ fn post(url: &str, headers: &str, body: &str) -> Result<String, &'static str> {
                 .retry_canceled_requests(false)
                 .pool_max_idle_per_host(0)
                 .build(tls);
-            let res = client.request(req).await.map_err(|_| {
-                if blocked.load(Ordering::Relaxed) {
-                    INVALID
-                } else {
-                    NETWORK
-                }
-            })?;
-            let status = res.status().as_u16();
-            // Preserve permanent responses such as 410 even on a large error page.
-            if !(200..300).contains(&status) {
-                return Ok(status.to_string());
-            }
-            let mut body = res.into_body();
-            let mut buf = Vec::new();
-            while let Some(frame) = body.frame().await {
-                if let Ok(data) = frame.map_err(|_| NETWORK)?.into_data() {
-                    if data.len() > 4096 - buf.len() {
-                        return Err("ResponseTooLarge");
-                    }
-                    buf.extend_from_slice(&data);
-                }
-            }
-            Ok(format!("{status}{}", String::from_utf8_lossy(&buf)))
+            buffered_exchange(req, endpoint, &client, limit, true)
+                .await
+                .map_err(|err| match err {
+                    _ if blocked.load(Ordering::Relaxed) => Error::InvalidDestination,
+                    TransportError::ResponseTooLarge { .. } => Error::ResponseTooLarge,
+                    TransportError::Timeout => Error::Timeout,
+                    _ => Error::Transport,
+                })
         })
         .await
-        .map_err(|_| "Timeout")?
+        .map_err(|_| Error::Timeout)?
     })
 }
 
 #[no_mangle]
-pub extern "C" fn hosted_public_post(url: RocStr, headers: RocStr, body: RocStr) -> RocStr {
-    let result = crate::inline::blocking(|| post(url.as_str(), headers.as_str(), body.as_str()));
+pub extern "C" fn hosted_http_public_https_v1(
+    args: HostHttpPublicHttpsArgs,
+) -> HostHttpPublicHttpsResult {
+    use HostHttpPublicHttpsResultPayload as Payload;
+    use HostHttpPublicHttpsResultTag as Tag;
+    let result = crate::inline::blocking(|| send(&args));
     let host = roc_host();
-    // SAFETY: Roc transfers one reference per argument, all borrows have ended.
-    unsafe {
-        url.decref(host);
-        headers.decref(host);
-        body.decref(host);
+    // SAFETY: the call owns the inputs and send has released all borrows.
+    unsafe { args.decref(host) };
+    match result {
+        Ok(response) => HostHttpPublicHttpsResult {
+            tag: Tag::Ok,
+            payload: Payload {
+                ok: ManuallyDrop::new(internal_response_to_roc(response, host)),
+            },
+        },
+        Err(error) => HostHttpPublicHttpsResult {
+            tag: Tag::Err,
+            payload: Payload {
+                err: ManuallyDrop::new(error),
+            },
+        },
     }
-    RocStr::from_str(result.as_deref().unwrap_or_else(|e| *e), host)
 }
 
 #[cfg(test)]
@@ -230,8 +239,21 @@ mod tests {
     #[test]
     fn require_https_dns_name_and_safe_headers() {
         let url = "https://events.example:443/test?foo=bar";
-        assert!(request(url, "[]", "{}").is_ok());
-        assert!(request(url, r#"[{"name":"host","value":"other.example"}]"#, "{}").is_err());
+        let headers = [("content-type", "application/octet-stream")];
+        let binary = request(7, url, headers.into_iter(), &[0xff, 0]).unwrap();
+        assert_eq!(binary.method(), "POST");
+        assert_eq!(binary.headers()["content-type"], "application/octet-stream");
+        assert_eq!(
+            request(3, url, [].into_iter(), &[]).unwrap().method(),
+            "GET"
+        );
+        for method in [0, 2, 9, 255] {
+            assert!(request(method, url, [].into_iter(), &[]).is_err());
+        }
+        for name in ["Host", "transfer-encoding", "connection", "content-length"] {
+            assert!(request(7, url, [(name, "other")].into_iter(), b"{}").is_err());
+        }
+        assert!(request(7, url, [].into_iter(), &[0; 16385]).is_err());
         for url in [
             "http://example.org",
             "https://user@host",

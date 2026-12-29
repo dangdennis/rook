@@ -58,17 +58,3 @@ while read -r _ url; do
     "$roc" check "$packages/$dir/main.roc"
     "$roc" test "$packages/$dir/main.roc"
 done < "$out/urls"
-
-# Build the worker from the same revision as the Roc packages. Publish the
-# Linux archive alongside rook-webhook. GNU tar fixes metadata across builds.
-(
-    cd "$stage"
-    zig test libraries/rook-webhook/worker.zig
-    zig build-exe libraries/rook-webhook/worker.zig -O ReleaseSafe \
-        -target x86_64-linux-musl -fstrip -femit-bin=rook-webhook
-    chmod 755 rook-webhook
-    chmod 644 LICENSE
-    tar --owner=0 --group=0 --mtime=@0 -czf "$out/rook-webhook-linux-x64.tar.gz" rook-webhook LICENSE
-    cd "$out"
-    sha256sum rook-webhook-linux-x64.tar.gz | tee SHA256SUMS
-)

@@ -4,18 +4,23 @@ import rook.Req
 ## Application fixtures for exercising the public MCP protocol.
 Protocol :: [].{
 	empty : Mcp.Server
-	empty = { name: "empty", version: "1", instructions: "", tools: [] }
+	empty = Mcp.server({ name: "empty", version: "1", instructions: "", tools: [], events: Disabled })
 }
 
 expect {
-	(status, body) = answer(Mcp.receive(Protocol.empty, modern("tools/list", "", "")))
+	(status, body) = answer(Protocol.empty.receive(modern("tools/list", "", "")))
 	status == 200 and body.contains("\"tools\":[]")
 }
 
-expect answer(Mcp.receive(Protocol.empty, modern("tools/call", "echo", "\"name\":\"echo\",\"arguments\":{}"))).0 == 400
+expect answer(Protocol.empty.receive(modern("tools/call", "echo", "\"name\":\"echo\",\"arguments\":{}"))).0 == 400
 
 test_server : Mcp.Server
-test_server = {
+test_server = Mcp.server(config)
+
+subscribed = Mcp.server({ ..config, events: Enabled })
+
+config = {
+	events: Disabled,
 	name: "test",
 	version: "1.0.0",
 	instructions: "Use echo.",
@@ -35,60 +40,61 @@ legacy = |method, params| Req.post("/mcp").with_text("{\"jsonrpc\":\"2.0\",\"id\
 
 answer : Mcp.Received -> (U16, Str)
 answer = |received| match received {
+	Event(_) => (0, "event")
 	Reply(res) => (res.status().to_u16(), res.body_text())
 	Call(call) => (0, "call ${call.tool()} ${call.arguments().to_str()}")
 }
 
-expect answer(Mcp.receive(test_server, modern("tools/call", "echo", "\"name\":\"echo\",\"arguments\":{\"text\":\"hi\"}"))) == (0, "call echo {\"text\":\"hi\"}")
+expect answer(test_server.receive(modern("tools/call", "echo", "\"name\":\"echo\",\"arguments\":{\"text\":\"hi\"}"))) == (0, "call echo {\"text\":\"hi\"}")
 
-expect match Mcp.receive(test_server, modern("tools/call", "echo", "\"name\":\"echo\",\"arguments\":{\"text\":\"hi\"}")) {
+expect match test_server.receive(modern("tools/call", "echo", "\"name\":\"echo\",\"arguments\":{\"text\":\"hi\"}")) {
 	Call(call) => {
 		res = Mcp.reply(call, Done(Object([("text", String(Mcp.text_argument(call, "text") ?? ""))])))
 		res.body_text() == "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"text\\\":\\\"hi\\\"}\"}],\"structuredContent\":{\"text\":\"hi\"},\"isError\":false}}"
 	}
-	Reply(_) => False
+	_ => False
 }
 
-expect match Mcp.receive(test_server, legacy("tools/call", "\"name\":\"echo\",\"arguments\":{}")) {
+expect match test_server.receive(legacy("tools/call", "\"name\":\"echo\",\"arguments\":{}")) {
 	Call(call) => Mcp.reply(call, Failed("no")).body_text() == "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"no\"}],\"isError\":true}}"
-	Reply(_) => False
+	_ => False
 }
 
-expect answer(Mcp.receive(test_server, modern("tools/call", "other", "\"name\":\"echo\",\"arguments\":{}"))).0 == 400
-expect answer(Mcp.receive(test_server, modern("tools/call", "=?base64?ZWNobw==?=", "\"name\":\"echo\",\"arguments\":{}"))).0 == 0
-expect answer(Mcp.receive(test_server, modern("tools/call", "", "\"name\":\"echo\",\"arguments\":{}"))).0 == 400
-expect answer(Mcp.receive(test_server, modern("tools/list", "", "").with_header("Mcp-Method", "x").with_headers([]))) == (400, "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32020,\"message\":\"Header mismatch: MCP-Protocol-Version does not match the request's protocolVersion\"}}")
+expect answer(test_server.receive(modern("tools/call", "other", "\"name\":\"echo\",\"arguments\":{}"))).0 == 400
+expect answer(test_server.receive(modern("tools/call", "=?base64?ZWNobw==?=", "\"name\":\"echo\",\"arguments\":{}"))).0 == 0
+expect answer(test_server.receive(modern("tools/call", "", "\"name\":\"echo\",\"arguments\":{}"))).0 == 400
+expect answer(test_server.receive(modern("tools/list", "", "").with_header("Mcp-Method", "x").with_headers([]))) == (400, "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32020,\"message\":\"Header mismatch: MCP-Protocol-Version does not match the request's protocolVersion\"}}")
 
 expect {
-	(status, body) = answer(Mcp.receive(test_server, modern("tools/list", "", "")))
+	(status, body) = answer(test_server.receive(modern("tools/list", "", "")))
 	status == 200 and body.contains("\"resultType\":\"complete\",\"tools\":[{\"name\":\"echo\"") and body.contains("\"readOnlyHint\":true") and !body.contains("\"openWorldHint\"")
 }
 
 expect {
-	(status, body) = answer(Mcp.receive(test_server, modern("server/discover", "", "")))
+	(status, body) = answer(test_server.receive(modern("server/discover", "", "")))
 	status == 200 and body.contains("\"supportedVersions\":[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\"]")
 }
 
-expect answer(Mcp.receive(test_server, modern("tools/call", "nope", "\"name\":\"nope\",\"arguments\":{}"))).0 == 400
-expect answer(Mcp.receive(test_server, modern("tools/call", "echo", "\"name\":\"echo\",\"arguments\":[1]"))).0 == 400
-expect answer(Mcp.receive(test_server, modern("resources/list", "", ""))) == (404, "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}")
-expect answer(Mcp.receive(test_server, legacy("server/discover", ""))) == (200, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}")
+expect answer(test_server.receive(modern("tools/call", "nope", "\"name\":\"nope\",\"arguments\":{}"))).0 == 400
+expect answer(test_server.receive(modern("tools/call", "echo", "\"name\":\"echo\",\"arguments\":[1]"))).0 == 400
+expect answer(test_server.receive(modern("resources/list", "", ""))) == (404, "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}")
+expect answer(test_server.receive(legacy("server/discover", ""))) == (200, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}")
 
 expect {
-	(status, body) = answer(Mcp.receive(test_server, legacy("initialize", "\"protocolVersion\":\"2025-06-18\",\"capabilities\":{}")))
+	(status, body) = answer(test_server.receive(legacy("initialize", "\"protocolVersion\":\"2025-06-18\",\"capabilities\":{}")))
 	status == 200 and body.contains("\"protocolVersion\":\"2025-06-18\"") and body.contains("\"serverInfo\":{\"name\":\"test\"")
 }
-expect answer(Mcp.receive(test_server, legacy("initialize", "\"protocolVersion\":\"2024-11-05\""))).1.contains("\"protocolVersion\":\"2025-11-25\"")
-expect answer(Mcp.receive(test_server, legacy("tools/list", ""))).1.starts_with("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":")
+expect answer(test_server.receive(legacy("initialize", "\"protocolVersion\":\"2024-11-05\""))).1.contains("\"protocolVersion\":\"2025-11-25\"")
+expect answer(test_server.receive(legacy("tools/list", ""))).1.starts_with("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":")
 
-expect answer(Mcp.receive(test_server, legacy("tools/list", "").with_header("MCP-Protocol-Version", "1900-01-01"))) == (400, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32022,\"message\":\"Unsupported protocol version\",\"data\":{\"supported\":[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\"],\"requested\":\"1900-01-01\"}}}")
+expect answer(test_server.receive(legacy("tools/list", "").with_header("MCP-Protocol-Version", "1900-01-01"))) == (400, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32022,\"message\":\"Unsupported protocol version\",\"data\":{\"supported\":[\"2026-07-28\",\"2025-11-25\",\"2025-06-18\",\"2025-03-26\"],\"requested\":\"1900-01-01\"}}}")
 
-expect answer(Mcp.receive(test_server, Req.post("/mcp").with_text("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"))) == (202, "")
-expect answer(Mcp.receive(test_server, Req.get("/mcp"))).0 == 405
-expect answer(Mcp.receive(test_server, legacy("tools/list", "").with_header("Origin", "https://evil.example"))).0 == 403
-expect answer(Mcp.receive(test_server, Req.post("/mcp").with_text("{"))) == (400, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}")
-expect answer(Mcp.receive(test_server, Req.post("/mcp").with_text("[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}]"))).0 == 400
-expect answer(Mcp.receive(test_server, legacy("ping", ""))) == (200, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}")
+expect answer(test_server.receive(Req.post("/mcp").with_text("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"))) == (202, "")
+expect answer(test_server.receive(Req.get("/mcp"))).0 == 405
+expect answer(test_server.receive(legacy("tools/list", "").with_header("Origin", "https://evil.example"))).0 == 403
+expect answer(test_server.receive(Req.post("/mcp").with_text("{"))) == (400, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}")
+expect answer(test_server.receive(Req.post("/mcp").with_text("[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}]"))).0 == 400
+expect answer(test_server.receive(legacy("ping", ""))) == (200, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}")
 
 expect {
 	handlers : List(Mcp.Handler(Str))
@@ -96,19 +102,19 @@ expect {
 	Mcp.tools(handlers).map(|t| t.name) == ["echo"]
 }
 
-expect answer(Mcp.receive(test_server, modern("events/list", "", ""))).0 == 404
+expect answer(test_server.receive(modern("events/list", "", ""))).0 == 404
 
-expect match Mcp.receive_with(test_server, modern("events/list", "", ""), { events: True }) {
-	Event(event) => event.method() == ListEvents and Mcp.event_result(event, Object([])).body_text().contains("\"resultType\":\"complete\"")
+expect match subscribed.receive(modern("events/list", "", "")) {
+	Event(event) => event.method() == ListEvents and event.respond(Object([])).body_text().contains("\"resultType\":\"complete\"")
 	_ => False
 }
 
-expect match Mcp.receive_with(test_server, legacy("events/subscribe", ""), { events: True }) {
-	Event(event) => event.method() == Subscribe and Mcp.event_error(event, -32602, "Invalid params", "invalid_params").body_text().contains("\"reason\":\"invalid_params\"")
+expect match subscribed.receive(legacy("events/subscribe", "")) {
+	Event(event) => event.method() == Subscribe and event.reject({ code: -32602, message: "Invalid params", reason: "invalid_params" }).body_text().contains("\"reason\":\"invalid_params\"")
 	_ => False
 }
 
-expect match Mcp.receive_with(test_server, legacy("events/unsubscribe", ""), { events: False }) {
+expect match test_server.receive(legacy("events/unsubscribe", "")) {
 	Reply(res) => res.body_text().contains("Method not found")
 	_ => False
 }

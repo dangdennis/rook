@@ -13,8 +13,9 @@ import mcp.Mcp
 main! = |args| {
 	method = if (args.is_empty()) "ping" else "tools/list"
 	request = Req.post("/mcp").with_text("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"${method}\"}")
-	match Mcp.receive({ name: "test", version: "1", instructions: "", tools: [] }, request) {
+	server = Mcp.server({ name: "test", version: "1", instructions: "", tools: [], events: Disabled })
+	match server.receive(request) {
 		Reply(res) => Stdout.line!(res.body_text())
-		Call(_) => Err(Exit(1))
+		_ => Err(Exit(1))
 	}
 }

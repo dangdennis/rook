@@ -30,7 +30,7 @@ import RouteTool
 ## }
 ## ```
 ##
-## For tools of your own, use `receive` and `reply`, which leave authentication and
+## For tools of your own, use `server.receive` and `reply`, which leave authentication and
 ## scopes to you.
 Mcp :: [].{
 
@@ -39,7 +39,16 @@ Mcp :: [].{
 	Tool : { name : Str, title : Str, description : Str, input_schema : JsonValue, read_only : Bool }
 
 	## The server's identity, its guidance for the model and its tools.
-	Server : { name : Str, version : Str, instructions : Str, tools : List(Tool) }
+	Config : { name : Str, version : Str, instructions : Str, tools : List(Tool), events : [Enabled, Disabled] }
+
+	Server :: { config : Config }.{
+		receive : Server, Req -> Received
+		receive = |self, req| decode(self.config, req)
+	}
+
+	## Set events from the permissions of this authenticated caller.
+	server : Config -> Server
+	server = |config| Server.{ config: config }
 
 	versions : List(Str)
 	versions = [modern_version].concat(legacy_versions)
@@ -54,18 +63,11 @@ Mcp :: [].{
 		arguments = |call| call.arguments
 	}
 
-	Received : [Reply(Res), Call(Call)]
+	Received : [Reply(Res), Call(Call), Event(EventRequest)]
 
 	## A tool's output, or a message for the model. A failed tool is an answer, not a
 	## protocol error.
 	Outcome : [Done(JsonValue), Failed(Str)]
-
-	receive : Server, Req -> Received
-	receive = |server, req| match receive_with(server, req, { events: False }) {
-		Reply(res) => Reply(res)
-		Call(call) => Call(call)
-		Event(_) => Reply(Res.forbidden())
-	}
 
 	EventMethod : [ListEvents, Subscribe, Unsubscribe]
 
@@ -76,81 +78,22 @@ Mcp :: [].{
 		params : EventRequest -> JsonValue
 		params = |event| event.params
 
+		respond : EventRequest, JsonValue -> Res
+		respond = |event, result| success(event.id, result, event.modern)
+
+		reject : EventRequest, { code : I64, message : Str, reason : Str } -> Res
+		reject = |event, { code, message, reason }| json(
+			200,
+			Object([
+				("jsonrpc", String("2.0")),
+				("id", event.id),
+				("error", Object([("code", Number(code.to_str())), ("message", String(message)), ("data", Object([("reason", String(reason))]))])),
+			]),
+		)
+
 		to_inspect : EventRequest -> Str
 		to_inspect = |_| "EventRequest(<redacted>)"
 	}
-
-	WithEvents : [Reply(Res), Call(Call), Event(EventRequest)]
-
-	## Opt in only for callers authorized to subscribe. The app defines its
-	## catalog and owns each grant, challenge, expiration and delivery policy.
-	receive_with : Server, Req, { events : Bool } -> WithEvents
-	receive_with = |server, req, { events }| {
-		if req.method_str() != "POST" {
-			return Reply(Res.method_not_allowed(["POST"]))
-		}
-		if req.header("Origin").is_ok() {
-			return Reply(Res.forbidden())
-		}
-		message = match JsonValue.parse(Str.from_utf8_lossy(req.body())) {
-			Ok(value) => value
-			Err(_) => return Reply(failure(400, Null, -32700, "Parse error"))
-		}
-		method = match field_str(message, "method") {
-			Ok(text) => text
-			Err(_) => return Reply(failure(400, Null, -32600, "Invalid request"))
-		}
-		if message.get("jsonrpc") != Ok(String("2.0")) {
-			return Reply(failure(400, Null, -32600, "Invalid request"))
-		}
-		id = match message.get("id") {
-			Ok(value) => value
-			Err(_) => return Reply(Res.new(202))
-		}
-		params = message.get("params") ?? Object([])
-		if method == "initialize" {
-			return Reply(initialize(server, id, params, events))
-		}
-		meta_version = field_str(params.get("_meta") ?? Null, "io.modelcontextprotocol/protocolVersion")
-		header_version = req.header("MCP-Protocol-Version")
-		match meta_version {
-			Ok(version) => {
-				if header_version != Ok(version) {
-					return Reply(mismatch(id, "MCP-Protocol-Version does not match the request's protocolVersion"))
-				}
-				if version != modern_version {
-					return Reply(unsupported(id, version))
-				}
-				if req.header("Mcp-Method") != Ok(method) {
-					return Reply(mismatch(id, "Mcp-Method does not match the request's method"))
-				}
-				if method == "tools/call" {
-					name = field_str(params, "name") ?? ""
-					if header_name(req) != Ok(name) {
-						return Reply(mismatch(id, "Mcp-Name does not match the request's tool name"))
-					}
-				}
-				dispatch(server, id, method, params, True, events)
-			}
-			Err(_) => match header_version {
-				Ok(version) if !legacy_versions.contains(version) => Reply(unsupported(id, version))
-				_ => dispatch(server, id, method, params, False, events)
-			}
-		}
-	}
-
-	event_result : EventRequest, JsonValue -> Res
-	event_result = |event, result| success(event.id, result, event.modern)
-
-	event_error : EventRequest, I64, Str, Str -> Res
-	event_error = |event, code, message, reason| json(
-		200,
-		Object([
-			("jsonrpc", String("2.0")),
-			("id", event.id),
-			("error", Object([("code", Number(code.to_str())), ("message", String(message)), ("data", Object([("reason", String(reason))]))])),
-		]),
-	)
 
 	reply : Call, Outcome -> Res
 	reply = |call, outcome| {
@@ -248,9 +191,11 @@ Mcp :: [].{
 		## as usual.
 		serve! : Toolset(ctx, err), { request : Req, scopes : List(Scope), context : ctx } => Try(Res, err)
 		serve! = |set, { request, scopes: granted, context }| {
-			server = |offers| { name: set.about.name, version: set.about.version, instructions: set.about.instructions, tools: offers.map(|offer| offer.tool) }
-			match Mcp.receive(server(set.offers), request) {
-				Reply(_) => match Mcp.receive(server(set.offers.keep_if(|offer| holds(granted, offer.scopes))), request) {
+			configured = |offers| Mcp.server({ events: Disabled, name: set.about.name, version: set.about.version, instructions: set.about.instructions, tools: offers.map(|offer| offer.tool) })
+			match configured(set.offers).receive(request) {
+				Event(_) => Ok(Res.forbidden())
+				Reply(_) => match configured(set.offers.keep_if(|offer| holds(granted, offer.scopes))).receive(request) {
+					Event(_) => Ok(Res.forbidden())
 					Reply(res) => Ok(res)
 					Call(_) => Ok(Res.forbidden())
 				}
@@ -299,6 +244,62 @@ outcome_of = |res| match RouteTool.read(res) {
 	Err(Refused(message)) => Failed(message)
 }
 
+decode : Mcp.Config, Req -> Mcp.Received
+decode = |self, req| {
+	events = self.events == Enabled
+	if req.method_str() != "POST" {
+		return Reply(Res.method_not_allowed(["POST"]))
+	}
+	if req.header("Origin").is_ok() {
+		return Reply(Res.forbidden())
+	}
+	message = match JsonValue.parse(Str.from_utf8_lossy(req.body())) {
+		Ok(value) => value
+		Err(_) => return Reply(failure(400, Null, -32700, "Parse error"))
+	}
+	method = match field_str(message, "method") {
+		Ok(text) => text
+		Err(_) => return Reply(failure(400, Null, -32600, "Invalid request"))
+	}
+	if message.get("jsonrpc") != Ok(String("2.0")) {
+		return Reply(failure(400, Null, -32600, "Invalid request"))
+	}
+	id = match message.get("id") {
+		Ok(value) => value
+		Err(_) => return Reply(Res.new(202))
+	}
+	params = message.get("params") ?? Object([])
+	if method == "initialize" {
+		return Reply(initialize(self, id, params, events))
+	}
+	meta_version = field_str(params.get("_meta") ?? Null, "io.modelcontextprotocol/protocolVersion")
+	header_version = req.header("MCP-Protocol-Version")
+	match meta_version {
+		Ok(version) => {
+			if header_version != Ok(version) {
+				return Reply(mismatch(id, "MCP-Protocol-Version does not match the request's protocolVersion"))
+			}
+			if version != modern_version {
+				return Reply(unsupported(id, version))
+			}
+			if req.header("Mcp-Method") != Ok(method) {
+				return Reply(mismatch(id, "Mcp-Method does not match the request's method"))
+			}
+			if method == "tools/call" {
+				name = field_str(params, "name") ?? ""
+				if header_name(req) != Ok(name) {
+					return Reply(mismatch(id, "Mcp-Name does not match the request's tool name"))
+				}
+			}
+			dispatch(self, id, method, params, True, events)
+		}
+		Err(_) => match header_version {
+			Ok(version) if !legacy_versions.contains(version) => Reply(unsupported(id, version))
+			_ => dispatch(self, id, method, params, False, events)
+		}
+	}
+}
+
 modern_version = "2026-07-28"
 
 field_str : JsonValue, Str -> Try(Str, [Missing])
@@ -309,7 +310,7 @@ field_str = |value, name| match value.get(name) {
 
 legacy_versions = ["2025-11-25", "2025-06-18", "2025-03-26"]
 
-dispatch : Mcp.Server, JsonValue, Str, JsonValue, Bool, Bool -> Mcp.WithEvents
+dispatch : Mcp.Config, JsonValue, Str, JsonValue, Bool, Bool -> Mcp.Received
 dispatch = |server, id, method, params, modern, events|
 	match method {
 		"events/list" if events => Event(Mcp.EventRequest.{ id, method: ListEvents, params, modern })
@@ -339,7 +340,7 @@ capabilities = |tools, events| if (events) Object([("events", Object([])), ("too
 expect capabilities(Object([]), False).get("events").is_err()
 expect capabilities(Object([]), True).get("events") == Ok(Object([]))
 
-initialize : Mcp.Server, JsonValue, JsonValue, Bool -> Res
+initialize : Mcp.Config, JsonValue, JsonValue, Bool -> Res
 initialize = |server, id, params, events| {
 	requested = field_str(params, "protocolVersion") ?? ""
 	version = if (legacy_versions.contains(requested)) requested else (legacy_versions.first() ?? "")
@@ -352,7 +353,7 @@ initialize = |server, id, params, events| {
 	success(id, result, False)
 }
 
-discover : Mcp.Server, Bool -> JsonValue
+discover : Mcp.Config, Bool -> JsonValue
 discover = |server, events| Object([
 	("supportedVersions", Array(Mcp.versions.map(|version| String(version)))),
 	("capabilities", capabilities(Object([]), events)),

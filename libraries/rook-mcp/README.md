@@ -32,7 +32,7 @@ A JSON object is the tool's output as it is. Other JSON comes under `result`, pl
 
 ## Tools without routes
 
-`Mcp.receive` reads one request and either answers it or hands the app a tool call, and `Mcp.reply` answers that call. Running the tool is the app's business, with whatever effects it has.
+`server.receive` reads one request and either answers it or hands the app a tool call, and `Mcp.reply` answers that call. Running the tool is the app's business, with whatever effects it has.
 
 An empty handler list exposes no tools. Rook omits the optional `openWorldHint` because only the app knows which external systems a handler can reach.
 
@@ -40,12 +40,13 @@ An empty handler list exposes no tools. Rook omits the optional `openWorldHint` 
 # Each tool carries the function that runs it, so the list and the
 # dispatch cannot drift apart. `ctx` is whatever every call needs.
 # The application supplies handlers and authorizes each operation.
-server = { name: "my-app", version: "1.0.0", instructions: "", tools: Mcp.tools(handlers) }
+server = Mcp.server({ name: "my-app", version: "1.0.0", instructions: "", tools: Mcp.tools(handlers), events: Disabled })
 
 mcp! = |db, req| {
     # Check who is calling first: receive does not authenticate.
     user = signed_in!(db, req) ? |_| Res.unauthorized("Bearer")
-    match Mcp.receive(server, req) {
+    match server.receive(req) {
+        Event(_) => Res.forbidden()
         Reply(res) => res
         Call(call) => Mcp.reply(call, Mcp.run!(handlers, { db, user }, call))
     }
@@ -75,20 +76,25 @@ Legacy clients (2025-03-26, 2025-06-18, 2025-11-25) start with `initialize`. `re
 
 ## Opt-in MCP Events
 
-Use `Mcp.receive_with(server, req, { events: permitted })` when your application implements event subscriptions. Pass the permission derived from the current grant. A permitted connection sees the events capability and receives a separate `Event(request)` for `events/list`, `events/subscribe` and `events/unsubscribe`. Match `request.method()` on `ListEvents`, `Subscribe` or `Unsubscribe`, validate `request.params()` and respond with `Mcp.event_result` or `Mcp.event_error`. Normal `Mcp.receive` keeps its existing contract.
+Set `events: Enabled` for callers authorized to subscribe. Rook advertises the capability and sends `events/list`, `events/subscribe` and `events/unsubscribe` to the event handler. Read the parameters with `request.params()`. With `events: Disabled` Rook omits the capability and treats these methods as unknown.
 
 The app owns the catalog, authorization, durable subscriptions and delivery policy. Use [Rook Webhook](../rook-webhook/README.md) for signed HTTPS delivery.
 
 ```roc
-match Mcp.receive_with(server, req, { events: scopes.contains("mail:read") }) {
+server = Mcp.server({
+    name: "mailbox", version: "1.0.0", instructions: "",
+    tools: Mcp.tools(handlers),
+    events: if (scopes.contains("mail:read")) Enabled else Disabled,
+})
+match server.receive(req) {
     Reply(res) => res
     Call(call) => Mcp.reply(call, Mcp.run!(handlers, context, call))
     Event(request) => match request.method() {
-        ListEvents => Mcp.event_result(request, catalog)
+        ListEvents => request.respond(catalog)
         Subscribe => subscribe!(context, request)
         Unsubscribe => unsubscribe!(context, request)
     }
 }
 ```
 
-Here the app's `subscribe!` and `unsubscribe!` handlers return a response tied to the authenticated grant. Reject malformed input with `Mcp.event_error(request, -32602, "Invalid event parameters", "invalid_params")`. Keep callback URLs and signing secrets out of the error.
+Here the app's `subscribe!` and `unsubscribe!` handlers return a response tied to the authenticated grant. Reject malformed input with `request.reject({ code: -32602, message: "Invalid event parameters", reason: "invalid_params" })`. Keep callback URLs and signing secrets out of the error.

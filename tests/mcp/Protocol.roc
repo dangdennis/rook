@@ -110,11 +110,34 @@ expect match subscribed.receive(modern("events/list", "", "")) {
 }
 
 expect match subscribed.receive(legacy("events/subscribe", "")) {
-	Event(event) => event.method() == Subscribe and event.reject({ code: -32602, message: "Invalid params", reason: "invalid_params" }).body_text().contains("\"reason\":\"invalid_params\"")
+	Event(event) => {
+		res = event.reject({ code: -32602, message: "Invalid params", reason: "invalid_params" })
+		event.method() == Subscribe and res.status().to_u16() == 200 and res.body_text().contains("\"reason\":\"invalid_params\"")
+	}
 	_ => False
 }
 
 expect match test_server.receive(legacy("events/unsubscribe", "")) {
 	Reply(res) => res.body_text().contains("Method not found")
+	_ => False
+}
+
+# A lossy decode could silently change an operation key or a message body.
+expect {
+	prefix = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":{\"text\":\"".to_utf8()
+	bytes = prefix.append(255).concat("\"}}}".to_utf8())
+	(status, body) = answer(test_server.receive(Req.post("/mcp").with_body(bytes)))
+	status == 400 and body.contains("Parse error")
+}
+
+expect ["{}", "null", "false", "1,\"id\":2"].all(
+	|id| {
+		bad = Req.post("/mcp").with_text("{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"events/subscribe\",\"params\":{}}")
+		answer(subscribed.receive(bad)).0 == 400
+	},
+)
+
+expect match subscribed.receive(modern("events/subscribe", "", "")) {
+	Event(event) => event.reject({ code: -32602, message: "Invalid params", reason: "invalid_params" }).status().to_u16() == 400
 	_ => False
 }

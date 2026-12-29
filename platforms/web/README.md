@@ -191,3 +191,19 @@ documentation. To refresh dependencies, update
 in the staged upstream directory, then copy it here. Run `cargo audit --file
 platforms/web/Cargo.lock` and rebuild and verify the package before changing
 the asset pins. The optional DBOS and Temporal overlays resolve separately.
+
+## Authenticated encryption and public HTTPS
+
+`pf.Aead.seal!(hex_key, context, text)` encrypts up to 12,000 bytes of UTF-8
+using ring's AES-256-GCM and a fresh random nonce. Save the returned base64
+string. Supply the same 32-byte hexadecimal key and associated data to
+`pf.Aead.open!(hex_key, context, sealed)`. Authentication failure returns
+`InvalidCiphertext`. Keep the context stable and unique to the stored record.
+
+`pf.PublicHttps.post_json!({ url, headers, body })` sends one JSON POST to
+a DNS hostname on HTTPS port 443. It rejects mixed or private addresses
+inside the resolver used for the connection. TLS checks the original name
+using the platform's WebPKI roots. It uses the existing HTTP runtime, an
+eight-second deadline, a 16 KiB request body limit and a 4 KiB success
+response limit. It skips error bodies and follows no redirects. No second
+executable is required. Signing, challenges and retries belong in Roc.

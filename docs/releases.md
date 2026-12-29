@@ -57,6 +57,8 @@ The compiler checks every platform target while bundling even when the platform 
 
 The script writes `zig-out/web-packages/<commit>/urls` after every archive passes its checks. Use that commit’s file for the exact assets in dependency order. Roc requires a separate version URL per library. The [0.3.1 library tags](pages/packages.md#web-packages) are independent of the CLI. Publish the reviewed web platform first, then attach only the archive named on each line to its matching tag. Preserve existing tags. Verify a consumer with empty caches before updating downstream pins.
 
+Run **Release Rook web packages** on the default branch. An empty input only tests the build. For publication, pass the SHA-256 digest of the reviewed `urls` file as `manifest_sha256`. The workflow checks the digest and compares each public download with its archive before continuing. To resume a partial release, rerun the same commit with the same digest.
+
 ## Packages
 
 | Supported | Preview |

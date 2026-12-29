@@ -49,13 +49,13 @@ fixes. Keep applied database migrations unchanged.
    conflict or changed archive requires a fresh version. Keep failed candidates
    marked as prereleases and keep Latest on a working release.
 
-## Web package candidates
+## Web packages
 
 On Linux x86-64 run `mise run setup` then `mise exec -- tools/web-packages.sh` from a committed checkout. It builds eight candidate packages for the existing 0.3.0 core and the web platform in `platforms/web/package.json`. It publishes nothing.
 
 The compiler checks every platform target while bundling even when the platform is a URL dependency. This build limits a temporary copy of its manifest to the shipped hosts. It then unbundles and tests each archive with the original platform. No modified platform files ship to consumers.
 
-The script writes `zig-out/web-packages/<commit>/urls` after every archive passes its checks. Use that commit’s file for the exact assets in dependency order. Roc requires a separate version URL per library. The proposed `PACKAGE-0.3.1` tags are independent of the CLI. Publish the reviewed web platform first, then attach only the archive named on each line to its matching tag. Preserve existing tags. Verify a consumer with empty caches before updating downstream pins.
+The script writes `zig-out/web-packages/<commit>/urls` after every archive passes its checks. Use that commit’s file for the exact assets in dependency order. Roc requires a separate version URL per library. The [0.3.1 library tags](pages/packages.md#web-packages) are independent of the CLI. Publish the reviewed web platform first, then attach only the archive named on each line to its matching tag. Preserve existing tags. Verify a consumer with empty caches before updating downstream pins.
 
 ## Packages
 

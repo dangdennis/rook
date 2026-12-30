@@ -64,7 +64,7 @@ row check "roc packages" "$packages" "" "mise run setup ($missing of $needed not
 row platform rust "$(found rustc --version)" "$(wanted rust)" "mise run setup:platform"
 row platform protoc "$(found protoc --version)" "$(wanted protoc)" "mise run setup:platform"
 row platform postgres "$(found pg_ctl --version)" "$(wanted postgres)" "mise run setup:platform"
-row platform temporal "$(found temporal --version)" "$(wanted temporal)" "mise run setup:platform"
+row platform temporal "$(found temporal --version)" "$(wanted github:temporalio/cli)" "mise run setup:platform"
 
 row orders node "$(found node --version)" "$(wanted node)" "mise install node"
 

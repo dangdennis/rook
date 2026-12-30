@@ -9,13 +9,16 @@ node = "24.24.0"
 # The servers Rook's PostgreSQL and Temporal steps run against; only
 # `mise run setup:platform` installs them.
 postgres = "16.16"
-temporal = "1.10.1"
+# The temporal shorthand installs the server, not the CLI that provides start-dev.
+"github:temporalio/cli" = "1.10.1"
 # Entire records agent sessions beside commits (see CONTRIBUTING.md). Its
 # release archive holds `entire` and the `git-remote-entire` helper that
 # `entire://` remotes need; mise puts both on PATH.
 "github:entireio/cli" = { version = "0.14.1", matching_regex = "^entire_" }
 
 [settings]
+# Keep the project pins ahead of Homebrew and other version managers on PATH.
+activate_aggressive = true
 # The setup tasks choose what to install, so working on a library never
 # downloads Rust or Node. Tasks and `mise exec` use what is installed.
 task.run_auto_install = false
@@ -29,7 +32,7 @@ run = "scripts/setup"
 [tasks."setup:platform"]
 description = "Also install Rust, protoc, PostgreSQL and Temporal, for Rook's native platform and workers"
 depends = ["setup"]
-run = "mise install rust protoc postgres temporal"
+run = "mise install rust protoc postgres github:temporalio/cli"
 
 [tasks."setup:ci"]
 description = "Also install Node, so `mise run ci` leaves nothing out"

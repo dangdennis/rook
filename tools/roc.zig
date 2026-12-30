@@ -309,7 +309,6 @@ fn matchesDigest(repo: Repo, archive: []const u8, sha256: []const u8) bool {
     return std.mem.eql(u8, &std.fmt.bytesToHex(digest, .lower), sha256);
 }
 
-
 fn nativeDir(repo: Repo, r: Release) []const u8 {
     return repo.path(&.{ ".cache", "rook", "packages", "native", r.sha256, stem(r.asset) });
 }

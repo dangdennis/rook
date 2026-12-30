@@ -1,11 +1,38 @@
 # Rook
 
-Rook is a web framework for [Roc](https://www.roc-lang.org). Write your routes,
-HTML and database queries in Roc, then ship a single executable.
+Rook is a web framework for [Roc](https://www.roc-lang.org). You can serve HTML
+and JSON, store data in SQLite or PostgreSQL, and run background jobs in the
+same executable.
 
-[Manual](https://rookdocs.up.railway.app) · [Examples](examples/README.md) · [API](libraries/rook/README.md) · [CLI](tools/README.md)
+[Manual](https://rookdocs.up.railway.app) · [Examples](examples/README.md) · [API reference](libraries/rook/README.md) · [CLI commands](tools/README.md)
 
-Here's the first route in a new Rook app.
+## Run your first app
+
+Rook supports Linux x86-64 and Apple silicon Macs with macOS 11 or later.
+
+1. Install [Roc nightly-2026-12-26-fe36e5c](https://github.com/roc-lang/nightlies/releases/tag/nightly-2026-12-26-fe36e5c).
+   Add `roc` to your `PATH`.
+
+2. Install Rook 0.3.0.
+
+   ```sh
+   roc install rook https://github.com/dangdennis/rook/releases/download/v0.3.0/rsRqQaoadJtAUFSgAu6hh3fEdZf9Wjyqo7PTW1kaz6m.tar.zst
+   ```
+
+3. Create a project called `shop` and start the development server.
+
+   ```sh
+   roc run rook new shop
+   cd shop
+   roc run rook dev
+   ```
+
+4. Open [http://127.0.0.1:3000/hello/Ada](http://127.0.0.1:3000/hello/Ada).
+   You should see `Hello, Ada!`.
+
+## Change the greeting
+
+Find the route in `shop/main.roc` that handles `GET /hello/Ada`.
 
 ```roc
 hello = Route.get("/hello").capture_with("name", Route.text)
@@ -15,65 +42,48 @@ greet! = |input| Ok(Res.text("Hello, ${input.params.to_str()}!"))
 actions = Layer.public([hello.handle(greet!)])
 ```
 
-Visit `/hello/Ada` and you get `Hello, Ada!`. The handler receives `Ada` as a
-`PathSegment`. Calling `to_str()` gives you the text.
+Change `Hello` to `Welcome` in `greet!` and save the file. When the server
+restarts, reload the page. You should see `Welcome, Ada!`.
 
-## Start an app
+Open [/hello/Grace](http://127.0.0.1:3000/hello/Grace). You should see `Welcome, Grace!`.
+The route captures the name after `/hello/` and passes it to `greet!` as `input.params`.
 
-Install [Roc nightly-2026-12-26-fe36e5c](https://github.com/roc-lang/nightlies/releases/tag/nightly-2026-12-26-fe36e5c)
-and put `roc` on your PATH. Rook supports Linux x86-64 and Apple silicon Macs
-running macOS 11 or later.
+Press Ctrl+C to stop the server. Run `roc test` to check the app.
+Run `roc build` to create the executable `./main`.
 
-```sh
-roc install rook https://github.com/dangdennis/rook/releases/download/v0.3.0/rsRqQaoadJtAUFSgAu6hh3fEdZf9Wjyqo7PTW1kaz6m.tar.zst
-roc run rook new shop
-cd shop
-roc run rook dev
-```
+Commit `main.roc`, `rook.toml`, and `vendor/rook/` together.
 
-Open [127.0.0.1:3000/hello/Ada](http://127.0.0.1:3000/hello/Ada). Change
-`Hello` in `main.roc`, save, then reload once the server restarts.
+## More examples
 
-Commit `vendor/rook/` with your app. Run `roc test` to test it and `roc build`
-to produce the executable. The [quickstart](docs/pages/quickstart.md) walks
-you through adding an order form.
+Follow the [shop tutorial](docs/pages/quickstart.md) to add an order form,
+or see how other Rook apps handle common tasks.
 
-## Examples
+- [Serve HTML and a JSON API from the same SQLite database](examples/todo)
+- [Run background jobs](examples/jobs)
+- [Expose a reading list as MCP tools](examples/agents/Web.roc)
+- [Run a workflow with DBOS](examples/dbos) or [Temporal](examples/temporal)
 
-- [Todo](examples/todo) serves HTML and a JSON API from the same SQLite database.
-- [Guestbook](examples/apps/guestbook) takes form submissions and saves them in SQLite.
-- [Jobs](examples/jobs) runs background work in the web server.
-- [Agents](examples/agents/Web.roc) exposes a reading list over HTTP and MCP.
+You can also [import individual libraries](docs/pages/packages.md#import-one-library-by-url)
+in other Roc apps. The [S3 example](examples/packages/rook-s3.roc)
+signs an upload URL without a web server.
 
-For PostgreSQL, see the [database guide](libraries/rook-sql/README.md).
-For longer workflows, try [DBOS](examples/dbos) or [Temporal](examples/temporal).
+## Contribute to Rook
 
-## Libraries
-
-You can [import a library by URL](docs/pages/packages.md#import-one-library-by-url)
-on any Roc platform. For example, here's how to
-[send email](examples/packages/rook-mail.roc),
-[sign an S3 upload URL](examples/packages/rook-s3.roc) or
-[call a language model](examples/packages/llm.roc) from a CLI.
-
-## Work on Rook
-
-Install [mise](https://mise.jdx.dev/getting-started.html), then run these
-commands from the repository root.
+To run the examples or edit the manual, install [mise](https://mise.jdx.dev/getting-started.html).
+Run these commands from the root of your Rook checkout.
 
 ```sh
 mise trust && mise run setup
 mise run check
-mise exec -- zig build rook/dev    # Manual at http://127.0.0.1:8000
+mise exec -- zig build rook/dev
 ```
 
-Setup downloads the [web platform](platforms/web/README.md) from GitHub Releases
-(about 20 MiB), checks its SHA-256 against [the pin](platforms/web/package.json)
-and caches it in `platforms/web/dist/`. Git ignores that directory. Run
-`mise run setup` again if you clear it or the pin changes.
+Open the [local manual](http://127.0.0.1:8000).
 
-See [Contributing](CONTRIBUTING.md) for the full test suite, native builds
-and proxy settings.
+`mise run setup` downloads the [web platform](platforms/web/README.md) from GitHub
+Releases, verifies its SHA-256, and caches it in `platforms/web/dist/`.
+
+See the [setup guide](docs/pages/setup.md) and [Contributing](CONTRIBUTING.md) for tests, native builds, and proxy settings.
 
 Rook is pre-1.0. [Releases](docs/releases.md) may include breaking changes.
 

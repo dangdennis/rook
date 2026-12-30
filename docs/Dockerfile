@@ -22,7 +22,6 @@ COPY tools tools
 # Railway rejects bind mounts, so copy the build inputs. Dockerfile.dockerignore limits the context.
 COPY libraries/ libraries/
 COPY platforms/web/package.json platforms/web/package.json
-COPY platforms/web/dist/ platforms/web/dist/
 COPY scripts/roc scripts/roc
 RUN /opt/zig/zig build setup
 COPY docs docs

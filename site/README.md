@@ -53,7 +53,7 @@ and don't scale it out.
 
 The site runs as UID and GID `10001`. Before switching an existing volume, stop writes, back it up, and give that identity ownership of the dedicated data directory and SQLite files (including WAL and SHM). A new mount hides the directory created by the image, so provision the mount with the same owner and mode `0700`. Check that the app can migrate and write before routing traffic.
 
-Build from the repository root. The site supports PostgreSQL as well as SQLite and links the native host at build time. The image uses the verified platform archive included in the checkout.
+Build from the repository root. The site supports PostgreSQL as well as SQLite and links the native host at build time. During the image build, setup downloads the pinned platform from GitHub Releases and verifies its SHA-256.
 
 ```sh
 docker build -f site/Dockerfile -t rook-site .

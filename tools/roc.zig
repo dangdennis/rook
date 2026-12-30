@@ -3,7 +3,7 @@
 //!
 //! Packages come from SHA-256-pinned release archives, unpacked once into the
 //! compiler's own cache (.cache/roc/packages) and passed to the compiler with
-//! --replace-dep. The Rook web platform comes from the archive vendored in
+//! --replace-dep. The Rook web platform comes from the archive cached in
 //! platforms/web/dist (or its release), or from a host prepared in
 //! place by `zig build web/prepare`.
 const std = @import("std");
@@ -287,11 +287,34 @@ fn releaseUrl(repo: Repo, r: Release) []const u8 {
     return std.fmt.allocPrint(repo.arena, "https://github.com/{s}/releases/download/{s}/{s}", .{ r.repository, r.tag, r.asset }) catch oom();
 }
 
+/// Keep a single verified download for both Roc's cache and native builds.
+pub fn cachePlatform(repo: Repo) void {
+    const r = release(repo) orelse fail("Missing platforms/web/package.json", .{});
+    const root = repo.path(&.{ "platforms", "web", "dist" });
+    const archive = join(repo, root, r.asset);
+    if (matchesDigest(repo, archive, r.sha256)) return;
+
+    const scratch = Repo.Scratch.create(repo, root);
+    defer scratch.remove(repo);
+    const tmp = join(repo, scratch.path, r.asset);
+    const url = releaseUrl(repo, r);
+    std.debug.print("Fetching {s}\n", .{url});
+    repo.exec(&.{ "curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3", url, "--output", tmp }, null);
+    if (!matchesDigest(repo, tmp, r.sha256)) fail("Checksum mismatch for {s}", .{r.asset});
+    std.Io.Dir.renameAbsolute(tmp, archive, repo.io) catch |err| fail("Cannot install {s}: {t}", .{ archive, err });
+}
+
+fn matchesDigest(repo: Repo, archive: []const u8, sha256: []const u8) bool {
+    const digest = repo.sha256File(archive) orelse return false;
+    return std.mem.eql(u8, &std.fmt.bytesToHex(digest, .lower), sha256);
+}
+
+
 fn nativeDir(repo: Repo, r: Release) []const u8 {
     return repo.path(&.{ ".cache", "rook", "packages", "native", r.sha256, stem(r.asset) });
 }
 
-/// The native Rook web platform, unpacked from the vendored archive or the release.
+/// The native Rook web platform, unpacked from the cached archive or the release.
 fn nativePackage(repo: Repo, r: Release) []const u8 {
     var required: std.ArrayList([]const u8) = .empty;
     required.appendSlice(repo.arena, &.{ "main.roc", "Pg.roc", "Password.roc", "Random.roc", "Background.roc" }) catch oom();
@@ -316,14 +339,13 @@ fn unpack(repo: Repo, url: []const u8, sha256: []const u8, root: []const u8, req
     const scratch = Repo.Scratch.create(repo, root);
     defer scratch.remove(repo);
     const archive = join(repo, scratch.path, filename);
-    const vendored = repo.path(&.{ "platforms", "web", "dist", filename });
-    if (repo.exists(vendored)) {
-        std.Io.Dir.copyFileAbsolute(vendored, archive, repo.io, .{}) catch |err| fail("Cannot copy {s}: {t}", .{ vendored, err });
+    const cached_archive = repo.path(&.{ "platforms", "web", "dist", filename });
+    if (repo.exists(cached_archive)) {
+        std.Io.Dir.copyFileAbsolute(cached_archive, archive, repo.io, .{}) catch |err| fail("Cannot copy {s}: {t}", .{ cached_archive, err });
     } else {
         repo.exec(&.{ "curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3", url, "--output", archive }, null);
     }
-    const digest = repo.sha256File(archive) orelse fail("Cannot read {s}", .{archive});
-    if (!std.mem.eql(u8, &std.fmt.bytesToHex(digest, .lower), sha256)) fail("Checksum mismatch for {s}", .{filename});
+    if (!matchesDigest(repo, archive, sha256)) fail("Checksum mismatch for {s}", .{filename});
     repo.exec(&.{ repo.compiler(), "unbundle", filename }, scratch.path);
     const unpacked = join(repo, scratch.path, stem(filename));
     if (!complete(repo, unpacked, required)) fail("{s} is missing files the build needs", .{filename});

@@ -58,10 +58,10 @@ fn fetch(repo: Repo, url: []const u8, root: []const u8) void {
     const scratch = Repo.Scratch.create(repo, root);
     defer scratch.remove(repo);
     const archive = join(repo, scratch.path, filename);
-    // The repository vendors the Rook web platform's archive under the same name.
-    const vendored = repo.path(&.{ "platforms", "web", "dist", filename });
-    if (repo.exists(vendored)) {
-        std.Io.Dir.copyFileAbsolute(vendored, archive, repo.io, .{}) catch |err| fail("Cannot copy {s}: {t}", .{ vendored, err });
+    // The setup step caches the Rook web platform's archive under the same name.
+    const cached_archive = repo.path(&.{ "platforms", "web", "dist", filename });
+    if (repo.exists(cached_archive)) {
+        std.Io.Dir.copyFileAbsolute(cached_archive, archive, repo.io, .{}) catch |err| fail("Cannot copy {s}: {t}", .{ cached_archive, err });
     } else {
         std.debug.print("Fetching {s}\n", .{url});
         repo.exec(&.{ "curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3", url, "--output", archive }, null);

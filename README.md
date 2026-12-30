@@ -46,6 +46,11 @@ mise trust && mise run setup
 zig build rook/dev     # http://127.0.0.1:8000
 ```
 
+The first setup downloads the web platform (about 20 MiB) from GitHub Releases,
+verifies its SHA-256 against `platforms/web/package.json` and caches it in
+`platforms/web/dist/`. Git ignores this directory. Run `mise run setup` again
+if you clear it or pull a new platform pin.
+
 `mise run check` runs the quick checks, `mise run ci` runs everything a pull
 request must pass, and `mise run doctor` says what is missing.
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the native platform and proxies.

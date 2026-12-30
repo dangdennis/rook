@@ -17,7 +17,6 @@ COPY build/ build/
 COPY tools/ tools/
 COPY libraries/ libraries/
 COPY platforms/web/package.json platforms/web/package.json
-COPY platforms/web/dist/ platforms/web/dist/
 COPY scripts/roc scripts/roc
 RUN /opt/zig/zig build setup
 COPY site/ site/

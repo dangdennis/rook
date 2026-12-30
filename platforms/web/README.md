@@ -16,7 +16,7 @@ needs no extra shared library. On macOS the host uses the system allocator.
 
 ## Use the package
 
-From the Rook checkout, run `zig build setup`, then `zig build repo -- platform`. It verifies the SHA-256 digest of the archive in `platforms/web/dist`, which holds the hosts for Linux x86-64 and macOS on Apple silicon, and prints the local platform path. The build steps unpack it on their own. A checkout without the archive downloads the same bytes from the release. The deployed binary contains the linked host.
+Run `zig build setup` to download the web platform from GitHub Releases. Setup checks its SHA-256 against `platforms/web/package.json` and caches the archive in the ignored `platforms/web/dist/` directory. It includes hosts for Linux x86-64 and macOS on Apple silicon. Run `zig build repo -- platform` to unpack it and print the local platform path. The build steps unpack it automatically. The deployed binary contains the linked host.
 
 An app outside the checkout declares the platform release URL pinned in `platforms/web/package.json`. Rook's packages declare the same one, so plain `roc build` compiles the app. Behind a proxy, which the Roc compiler can't download through, use the repository build from the checkout:
 

@@ -2,6 +2,7 @@
 /.cache/
 /.tools/
 /dist/
+/platforms/web/dist/
 /platforms/*/targets/
 /examples/*/main
 

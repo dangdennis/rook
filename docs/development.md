@@ -97,7 +97,7 @@ and keeps compiler caches under ignored `.cache/`.
 Platform/package release URLs include their content hashes:
 
 - [basic-cli 0.29.0](https://github.com/roc-lang/basic-cli/releases/tag/0.29.0)
-- Rook's [web platform](../platforms/web/README.md), vendored in `platforms/web/dist/`
+- Rook's [web platform](../platforms/web/README.md), cached by setup in `platforms/web/dist/`
 - [http 1.0.0](https://github.com/roc-lang/http/releases/tag/1.0.0)
 - [Compiler nightly](https://github.com/roc-lang/nightlies/releases/tag/nightly-2026-12-26-fe36e5c)
 

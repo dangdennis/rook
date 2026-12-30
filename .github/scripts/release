@@ -75,8 +75,8 @@ if [[ $1 == prepare ]]; then
     done
     web=platforms/web/package.json
     asset=$(jq -er .asset "$web")
-    echo "$(jq -er .sha256 "$web")  platforms/web/dist/$asset" | sha256sum -c -
-    download "https://github.com/$(jq -er .repository "$web")/releases/download/$(jq -er .tag "$web")/$asset" "platforms/web/dist/$asset"
+    curl -fsSL --retry 4 --retry-all-errors "https://github.com/$(jq -er .repository "$web")/releases/download/$(jq -er .tag "$web")/$asset" -o "$RUNNER_TEMP/$asset"
+    echo "$(jq -er .sha256 "$web")  $RUNNER_TEMP/$asset" | sha256sum -c -
     (cd kit && sha256sum "$archive" >SHA256SUMS)
     echo "url=$url" >>"$GITHUB_OUTPUT"
     printf 'Commit `%s` · Roc `%s` · Rook `%s`\n\n' "$GITHUB_SHA" "$(cat .roc-version)" "$version" >>"$GITHUB_STEP_SUMMARY"

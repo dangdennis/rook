@@ -56,6 +56,7 @@ pub fn main(init: std.process.Init) !void {
 fn runSetup(init: std.process.Init, repo: Repo) !void {
     std.process.setCurrentPath(init.io, repo.root) catch |err| std.process.fatal("Cannot enter {s}: {t}", .{ repo.root, err });
     try setup.run(init);
+    roc.cachePlatform(repo);
     packages.fetchAll(repo);
 }
 

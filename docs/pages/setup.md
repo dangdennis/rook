@@ -12,7 +12,7 @@ mise trust && mise run setup
 
 That installs Zig 0.17.0, the pinned Roc compiler and every Roc package. If you don't activate mise in your shell, put `mise exec --` in front of each `zig build` command in this manual. Without mise, install Zig 0.17.0 yourself and run `zig build setup`.
 
-Rook's web platform targets Linux x86-64 and macOS on Apple silicon, and it's in the checkout, in `platforms/web/dist`. For a source-built host, see the [native platform notes](../../platforms/web/README.md).
+Rook's web platform targets Linux x86-64 and macOS on Apple silicon. Setup downloads it from GitHub Releases and caches it in `platforms/web/dist`. For a source-built host, see the [native platform notes](../../platforms/web/README.md).
 
 ## Run the finished shop
 

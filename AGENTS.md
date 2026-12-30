@@ -22,6 +22,16 @@ mise run doctor                # what is missing or the wrong version, and the f
 - Don't add Python. The Rook app runs on Basic CLI (`tools/cli/`). Native tooling is
   Zig (`tools/`, `build/`) and POSIX shell (`scripts/`).
 
+## Documentation
+
+Whenever you write or edit documentation anywhere in Rook, use both skills,
+even for small changes.
+
+1. Read and apply [technical-writing](.agents/skills/technical-writing/SKILL.md)
+   to structure the document and write the text.
+2. Review the changes with [unslop](.agents/skills/unslop/SKILL.md).
+   Cut filler and replace vague claims with specifics.
+
 ## Entire
 
 The repository records agent sessions with [Entire](CONTRIBUTING.md#agent-sessions-with-entire).
